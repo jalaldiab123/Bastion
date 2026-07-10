@@ -1,0 +1,190 @@
+# Architecture
+
+**Status:** Proposed for the MVP; Phase 0 planning only
+
+## Guiding decisions
+
+Bastion is a small TypeScript monorepo with two principal deployable services: a Next.js control plane and a Fastify runtime gateway. PostgreSQL is the initial system of record. Shared workspace packages define database access, authentication/authorization, policy evaluation, audit emission, types, configuration, UI, and observability. The runtime is kept stateless where possible; Redis/BullMQ is not part of the initial design.
+
+This separation isolates human administrative traffic from latency-sensitive agent authorization without introducing unnecessary microservices. It is a security aid, not a complete security boundary: both planes must independently authenticate, authorize, scope, validate, and audit operations.
+
+## System context
+
+- **Enterprise employees** use the control plane to administer organizations, agents, credentials, policies, approvals, and audit views.
+- **External AI agents** authenticate to the runtime gateway, submit proposed actions, and poll decision status. Agents execute any allowed action outside Bastion.
+- **Bastion control plane** owns human-facing administrative and review workflows.
+- **Bastion runtime plane** owns agent authentication, input validation, idempotency, policy evaluation orchestration, and decision/status APIs.
+- **PostgreSQL** stores tenant/configuration state, immutable policy versions, authorization/approval state, idempotency records, and audit events.
+- **Identity provider (TBD)** authenticates humans. Bastion maps the verified identity to organization memberships and permissions.
+- **Operational telemetry backend (TBD)** receives redacted logs, metrics, and traces; it is not an authorization source.
+
+```mermaid
+flowchart LR
+  Employee[Enterprise employee] -->|TLS + human session| Web[Next.js control plane]
+  Agent[External AI agent] -->|TLS + agent key + idempotency key| Gateway[Fastify runtime gateway]
+
+  subgraph Bastion["Bastion deployment"]
+    Web --> Auth[Central auth and RBAC]
+    Gateway --> AgentAuth[Agent authentication]
+    Gateway --> PE[Pure policy engine]
+    Web --> Approval[Approval service]
+    Web --> Admin[Administration services]
+    Auth --> DB[(PostgreSQL)]
+    AgentAuth --> DB
+    Gateway --> DB
+    Approval --> DB
+    Admin --> DB
+    PE -. validated policy and request values .-> Gateway
+    Web --> Audit[Audit package / transactional event writer]
+    Gateway --> Audit
+    Audit --> DB
+    Web -. redacted telemetry .-> Obs[Telemetry backend]
+    Gateway -. redacted telemetry .-> Obs
+  end
+
+  IdP[Human identity provider - TBD] -->|verified identity| Web
+  Gateway -->|allow / deny / approval_required| Agent
+  Agent -. "executes simulated/customer tool externally only after allow" .-> Tool[External tool]
+```
+
+The dotted agent-to-tool path is outside Bastion's trust and execution scope. For the demo, `Tool` is a local simulator with no payment integration.
+
+## Major trust boundaries
+
+| Boundary | Untrusted side / risk | Required controls |
+|---|---|---|
+| Internet agent → gateway | Forged/stolen keys, replay, malformed/oversized input, denial of service | TLS, key verification/revocation, request/idempotency binding, strict schemas, body/depth limits, timeouts, rate/concurrency limits, fail closed |
+| Browser → control plane | Tampered UI calls, session theft, CSRF, privilege escalation | IdP/session validation, CSRF/origin defenses as applicable, centralized server RBAC, tenant scope, reauthentication for sensitive actions, audit |
+| Human IdP → application identity | Forged/stale assertions or account compromise | Standards-based validated tokens, issuer/audience/time checks, secure sessions, membership lookup, incident/revocation path |
+| Service → PostgreSQL | Injection, overbroad queries, cross-tenant joins, compromised service | Parameterization, scoped data APIs, tenant-qualified constraints, transactions, least-privilege DB roles, encryption, backups, audit |
+| Gateway orchestration → pure evaluator | Type confusion, policy bypass, nondeterministic context | Validated normalized input, immutable policy versions, explicit context, engine versioning, pure/no-I/O evaluator |
+| Decision → human approval | Request substitution, forged/raced/stale approvals | Canonical request digest, exact display, server permissions, transactional conditional transitions, TTL, actor/time capture |
+| Bastion → telemetry | Secret/action leakage or tampering | Allowlisted structured fields, recursive redaction, access/retention controls; telemetry never authorizes decisions |
+| Bastion → external agent/tool | Agent may ignore deny, modify/duplicate action, or misread timeouts | Signed/strongly bound response considered later; request digest and stable IDs now; SDK safe defaults; customer executor remains responsible |
+| Tenant A → tenant B | Known identifiers or application defects crossing isolation | Trusted org context on every operation, tenant-qualified relationships, negative two-tenant tests, non-enumerating errors |
+
+## Control plane and runtime plane
+
+### Control plane (`apps/web`)
+
+Responsible for human authentication integration; organization/membership/environment/agent administration; key issuance/revocation UI; policy authoring/version activation; approval queues and atomic resolution; audit exploration; and server-side permissions. It never trusts hidden/disabled UI controls as authorization and never exposes stored raw key material.
+
+### Runtime plane (`apps/gateway`)
+
+Responsible for agent-key authentication, request validation/limits, canonicalization/digest, idempotency, loading applicable policy versions through scoped data access, calling the pure engine, transactionally persisting decision/approval/audit rows, returning the three-state initial result, and scoped status retrieval. It does not execute customer tools and does not turn dependency errors into `allow`.
+
+The planes share packages but not HTTP handlers or authorization assumptions. A later deployment may use different database roles and network policies to limit each plane's reachable tables/operations.
+
+## Component responsibilities
+
+| Component | Responsibility | Must not do |
+|---|---|---|
+| `apps/web` | Human control-plane routes and UI | Trust client role claims; evaluate security only in browser |
+| `apps/gateway` | Agent-facing runtime API and orchestration | Execute tools; contain policy semantics in handlers |
+| `apps/demo-agent` | Synthetic invoice proposals and external execution simulation | Contact banks/processors or use real credentials/data |
+| `packages/db` | Drizzle schema, migrations later, transactions, tenant-scoped repositories | Hide organization scope; expose raw unrestricted helpers casually |
+| `packages/policy-engine` | Pure validation-ready condition matching and precedence | Perform I/O, read clock, execute code/regex/SQL, silently coerce |
+| `packages/sdk-typescript` | Safe typed submission/polling client with timeout/idempotency guidance | Execute customer tools or treat errors as allow |
+| `packages/shared` | Wire/domain schemas, canonical types, constants | Accumulate service business logic indiscriminately |
+| `packages/auth` | Human auth integration, agent verifier, centralized RBAC/permissions | Log credentials or accept client-supplied tenant authority |
+| `packages/audit` | Event contracts, redaction, transactional event creation | Accept arbitrary sensitive metadata; claim absolute immutability |
+| `packages/observability` | Pino config, redaction, metrics/tracing conventions | Record auth headers, secrets, or full action payloads |
+| `packages/config` | Typed startup configuration and secret references | Commit defaults that weaken production security |
+| `packages/ui` | Shared accessible visual components | Implement authorization decisions |
+
+## Authorization request lifecycle
+
+1. Gateway enforces transport, content type, request size/depth, timeouts, and rate/concurrency controls.
+2. It parses a non-secret key identifier, retrieves the candidate key in a tenant/agent-safe way, verifies secret material in constant-time-compatible logic, and checks status/expiry/revocation. Failures are generic and audited without credentials.
+3. It validates the envelope and action schema, canonicalizes permitted fields, and computes a versioned request digest. Invalid requests cannot authorize execution.
+4. Within the authenticated organization/agent scope, it claims an idempotency record. Existing same-key/same-digest requests return the stored response; digest mismatch is a conflict. Concurrent claims serialize through a unique constraint/transaction.
+5. It loads enabled applicable immutable policy versions by organization, environment, agent, tool, and action.
+6. The pure engine evaluates validated conditions and returns matched policy IDs/versions and effect. Precedence is deny, approval, allow, then default deny.
+7. In one database transaction, orchestration writes the decision request, decision, optional single approval request, idempotency result, and required audit event rows. An error rolls back rather than authorizing.
+8. The gateway returns `allow`, `deny`, or `approval_required` plus stable identifiers, digest/version, status URL, expiry when relevant, and safe reasons. An HTTP/network error is not permission.
+9. For approval, the control plane loads the exact immutable request by trusted organization context, verifies reviewer permission, and shows material fields/digest/policy rationale.
+10. Approval/rejection performs a conditional transaction (`pending` and unexpired), records actor/time/outcome and audit rows, and creates/updates the final decision. Losers in a race observe the already-terminal state.
+11. The authenticated agent polls status. The gateway scopes lookup by organization and agent, verifies request/digest association, and returns the terminal result.
+12. The external agent may execute only an exact final `allow`; it remains responsible for tool-side idempotency and ensuring arguments match the authorized digest.
+
+## Expected data flows
+
+### Administrative flow
+
+Verified human identity → session → organization membership → centralized permission → validated command → organization-scoped transaction → state + audit event → redacted response/telemetry.
+
+### Runtime flow
+
+Agent key → verifier/status checks → validated and bounded proposal → canonical digest/idempotency → scoped policy versions → pure evaluation → transactional decision/approval/audit persistence → three-state response.
+
+### Approval flow
+
+Authorized reviewer → scoped pending request → immutable proposal display → conditional terminal transition → final decision + audit event → agent status poll.
+
+No raw credential or authorization header enters action data, audit metadata, logs, or traces. Sensitive invoice descriptions/classification data require explicit field minimization and display/access policy during implementation.
+
+## Database planning
+
+No migrations are created in Phase 0. All tenant-owned tables include `organization_id`; IDs use non-sequential opaque values, but opacity is not authorization. Timestamps are server-generated UTC. Security state changes use transactions and tenant-qualified uniqueness/foreign keys where practical.
+
+| Entity | Purpose and important fields | Relationships / constraints |
+|---|---|---|
+| `users` | Human identity (`id`, IdP subject/provider, display metadata, status, timestamps) | Identity unique by issuer + subject; no global role |
+| `organizations` | Tenant root (`id`, name/slug, status, timestamps) | Owns all tenant resources |
+| `organization_memberships` | Human membership and role (`organization_id`, `user_id`, role, status) | Unique org + user; references both; changes audited |
+| `environments` | Isolation/scope such as sandbox (`id`, `organization_id`, name, kind, status) | Unique org + name; agents/policies/requests reference tenant-consistent environment |
+| `agents` | Registered workload (`id`, `organization_id`, `environment_id`, name, status) | Unique within tenant/environment; owns keys and requests |
+| `agent_api_keys` | Non-secret key ID, verifier version/digest, optional pepper version, agent/org IDs, status, expiry, last-used metadata, revoked metadata | Raw secret absent; multiple keys support rotation; lookup key ID never bypasses org/agent validation |
+| `policies` | Stable policy identity, organization scope, name/status/target metadata | Has many immutable versions; active version pointer/change audited |
+| `policy_versions` | Immutable language version, normalized definition, content digest, author/time/version number | Unique policy + version; no in-place edits; referenced by evaluation evidence/join table if needed |
+| `decision_requests` | Immutable canonical proposal/envelope, digest/schema version, organization/environment/agent, tool/action, received/expiry timestamps, sensitivity-minimized display data | Digest binds approvals; one logical request per idempotency claim; never mutated after evaluation |
+| `decisions` | Initial/final decision status/effect, safe reason codes, engine version, decided time | One or versioned transitions per request (final schema choice); references exact matched policy versions via `decision_policy_matches` join if normalized |
+| `approval_requests` | Pending/approved/rejected/expired state, request/digest binding, required permission, expiry, resolver/time/version | At most one active request per decision request; conditional transition prevents reuse/races |
+| `audit_events` | Append-only-oriented schema-versioned event with org, event ID/type/time, actor/subject, correlation, safe metadata/digests | No update/delete application path; inserted transactionally with business state; integrity/archival hardening later |
+| `idempotency_records` | Organization, agent, operation, key hash, canonical request digest, state, response/request reference, expiry | Unique org + agent + operation + key hash; different digest conflicts; supports in-progress recovery semantics |
+
+Likely supporting entities include `decision_policy_matches` for exact evaluated/matched version evidence and possibly `outbox_deliveries` only when external asynchronous export is introduced. These are not required to be implemented in the first schema cut.
+
+Key relationship sketch:
+
+```text
+users --< organization_memberships >-- organizations
+organizations --< environments --< agents --< agent_api_keys
+organizations --< policies --< policy_versions
+agents --< decision_requests --1 decisions
+decision_requests --0..1 approval_requests
+decision_requests --< decision_policy_matches >-- policy_versions
+organizations --< audit_events
+agents --< idempotency_records --1 decision_requests
+```
+
+Row-level security may provide defense in depth later, but application-enforced trusted organization scope and database constraints are mandatory regardless. The trade-offs of RLS, partitioning, audit hashing, and retention require separate ADRs before adoption.
+
+## Audit event strategy
+
+Every meaningful event has `event_id`, `schema_version`, `event_type`, `occurred_at`, actor type/id, subject type/id, correlation/trace/request IDs, outcome/reason code, and an allowlisted metadata object. `organization_id` is mandatory once derived from authenticated context; a pre-authentication failure may omit it and must never copy an untrusted tenant claim into that field. Action payload digests and policy version IDs establish linkage without copying secrets into metadata.
+
+Business writes and audit rows share a transaction. Every rejected authorization attempt that cannot participate in such a transaction still uses a bounded structured security-event path with explicit delivery/failure monitoring; its final durability design is required before Milestone 6. Future external export uses an outbox/at-least-once delivery model with consumer deduplication. Database permissions should deny application updates/deletes to audit rows where feasible; archival, integrity chaining/signatures, WORM storage, and customer export remain future hardening. We therefore describe audit as structured and append-only-oriented, not immutable.
+
+## Deployment assumptions
+
+- Initially one region and one environment per deployment tier, behind managed TLS/load balancing.
+- Separate stateless web and gateway processes/images, scaling independently; PostgreSQL is managed or equivalently backed up and encrypted.
+- Separate service identities and least-privilege database roles are preferred, with migrations run by a distinct controlled identity.
+- Secrets live in a deployment secret manager, never repository files or image layers. Key-verifier pepper rotation is versioned.
+- Egress from the gateway is restricted; it has no need to reach customer tools. The demo has no real payment network access.
+- Observability receives redacted structured data. Access, retention, alerting, backups, restore testing, RPO/RTO, and incident response must be defined before staging/pilot.
+- Docker Compose is for local dependencies, not production orchestration. GitHub Actions will lint, type-check, test, scan, and build in later milestones.
+
+## Explicit MVP non-goals
+
+No arbitrary tool execution, real payment processing, arbitrary customer code, regex/SQL policies, generalized workflow engine, multi-person approvals, billing, Kafka, Kubernetes, custom ML, Redis/BullMQ without proven need, multi-region active-active, formal certification/compliance claim, perfect tamper-proof audit, or exactly-once guarantee for external side effects.
+
+## Architecture uncertainties
+
+- Human IdP/session approach and enterprise federation requirements.
+- Hosting cloud/region, data residency, retention, recovery, and service-level objectives.
+- Approval self-review and policy-change invalidation rules.
+- Public API money and canonical JSON format; response authenticity requirements.
+- Whether PostgreSQL RLS is worthwhile as defense in depth for the first pilot.
+- Audit integrity/export design and which sensitive proposal fields may be retained or displayed.
