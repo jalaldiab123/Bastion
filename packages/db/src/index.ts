@@ -1,0 +1,49 @@
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
+
+import type { DatabaseConfig } from '@bastion/config';
+
+import * as schema from './schema.js';
+
+export type QueryExecutor = Readonly<{
+  query: (queryText: string) => Promise<unknown>;
+}>;
+
+export type DatabaseRuntime = Readonly<{
+  check: () => Promise<void>;
+  close: () => Promise<void>;
+  db: NodePgDatabase<typeof schema>;
+  pool: Pool;
+}>;
+
+export type DatabaseRuntimeOptions = Readonly<{
+  onUnexpectedPoolError?: () => void;
+}>;
+
+export async function checkDatabaseConnection(executor: QueryExecutor): Promise<void> {
+  await executor.query('select 1');
+}
+
+export function createDatabase(
+  config: DatabaseConfig,
+  options: DatabaseRuntimeOptions = {},
+): DatabaseRuntime {
+  const pool = new Pool({
+    allowExitOnIdle: true,
+    connectionString: config.databaseUrl,
+    connectionTimeoutMillis: 3_000,
+    idleTimeoutMillis: 30_000,
+    max: 10,
+  });
+  pool.on('error', () => options.onUnexpectedPoolError?.());
+  const db = drizzle(pool, { schema });
+
+  return Object.freeze({
+    check: async () => checkDatabaseConnection(pool),
+    close: async () => pool.end(),
+    db,
+    pool,
+  });
+}
+
+export { systemMigrationProbe } from './schema.js';

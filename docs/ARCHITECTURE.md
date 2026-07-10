@@ -51,17 +51,17 @@ The dotted agent-to-tool path is outside Bastion's trust and execution scope. Fo
 
 ## Major trust boundaries
 
-| Boundary | Untrusted side / risk | Required controls |
-|---|---|---|
-| Internet agent → gateway | Forged/stolen keys, replay, malformed/oversized input, denial of service | TLS, key verification/revocation, request/idempotency binding, strict schemas, body/depth limits, timeouts, rate/concurrency limits, fail closed |
-| Browser → control plane | Tampered UI calls, session theft, CSRF, privilege escalation | IdP/session validation, CSRF/origin defenses as applicable, centralized server RBAC, tenant scope, reauthentication for sensitive actions, audit |
-| Human IdP → application identity | Forged/stale assertions or account compromise | Standards-based validated tokens, issuer/audience/time checks, secure sessions, membership lookup, incident/revocation path |
-| Service → PostgreSQL | Injection, overbroad queries, cross-tenant joins, compromised service | Parameterization, scoped data APIs, tenant-qualified constraints, transactions, least-privilege DB roles, encryption, backups, audit |
-| Gateway orchestration → pure evaluator | Type confusion, policy bypass, nondeterministic context | Validated normalized input, immutable policy versions, explicit context, engine versioning, pure/no-I/O evaluator |
-| Decision → human approval | Request substitution, forged/raced/stale approvals | Canonical request digest, exact display, server permissions, transactional conditional transitions, TTL, actor/time capture |
-| Bastion → telemetry | Secret/action leakage or tampering | Allowlisted structured fields, recursive redaction, access/retention controls; telemetry never authorizes decisions |
-| Bastion → external agent/tool | Agent may ignore deny, modify/duplicate action, or misread timeouts | Signed/strongly bound response considered later; request digest and stable IDs now; SDK safe defaults; customer executor remains responsible |
-| Tenant A → tenant B | Known identifiers or application defects crossing isolation | Trusted org context on every operation, tenant-qualified relationships, negative two-tenant tests, non-enumerating errors |
+| Boundary                               | Untrusted side / risk                                                    | Required controls                                                                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Internet agent → gateway               | Forged/stolen keys, replay, malformed/oversized input, denial of service | TLS, key verification/revocation, request/idempotency binding, strict schemas, body/depth limits, timeouts, rate/concurrency limits, fail closed |
+| Browser → control plane                | Tampered UI calls, session theft, CSRF, privilege escalation             | IdP/session validation, CSRF/origin defenses as applicable, centralized server RBAC, tenant scope, reauthentication for sensitive actions, audit |
+| Human IdP → application identity       | Forged/stale assertions or account compromise                            | Standards-based validated tokens, issuer/audience/time checks, secure sessions, membership lookup, incident/revocation path                      |
+| Service → PostgreSQL                   | Injection, overbroad queries, cross-tenant joins, compromised service    | Parameterization, scoped data APIs, tenant-qualified constraints, transactions, least-privilege DB roles, encryption, backups, audit             |
+| Gateway orchestration → pure evaluator | Type confusion, policy bypass, nondeterministic context                  | Validated normalized input, immutable policy versions, explicit context, engine versioning, pure/no-I/O evaluator                                |
+| Decision → human approval              | Request substitution, forged/raced/stale approvals                       | Canonical request digest, exact display, server permissions, transactional conditional transitions, TTL, actor/time capture                      |
+| Bastion → telemetry                    | Secret/action leakage or tampering                                       | Allowlisted structured fields, recursive redaction, access/retention controls; telemetry never authorizes decisions                              |
+| Bastion → external agent/tool          | Agent may ignore deny, modify/duplicate action, or misread timeouts      | Signed/strongly bound response considered later; request digest and stable IDs now; SDK safe defaults; customer executor remains responsible     |
+| Tenant A → tenant B                    | Known identifiers or application defects crossing isolation              | Trusted org context on every operation, tenant-qualified relationships, negative two-tenant tests, non-enumerating errors                        |
 
 ## Control plane and runtime plane
 
@@ -77,20 +77,20 @@ The planes share packages but not HTTP handlers or authorization assumptions. A 
 
 ## Component responsibilities
 
-| Component | Responsibility | Must not do |
-|---|---|---|
-| `apps/web` | Human control-plane routes and UI | Trust client role claims; evaluate security only in browser |
-| `apps/gateway` | Agent-facing runtime API and orchestration | Execute tools; contain policy semantics in handlers |
-| `apps/demo-agent` | Synthetic invoice proposals and external execution simulation | Contact banks/processors or use real credentials/data |
-| `packages/db` | Drizzle schema, migrations later, transactions, tenant-scoped repositories | Hide organization scope; expose raw unrestricted helpers casually |
-| `packages/policy-engine` | Pure validation-ready condition matching and precedence | Perform I/O, read clock, execute code/regex/SQL, silently coerce |
-| `packages/sdk-typescript` | Safe typed submission/polling client with timeout/idempotency guidance | Execute customer tools or treat errors as allow |
-| `packages/shared` | Wire/domain schemas, canonical types, constants | Accumulate service business logic indiscriminately |
-| `packages/auth` | Human auth integration, agent verifier, centralized RBAC/permissions | Log credentials or accept client-supplied tenant authority |
-| `packages/audit` | Event contracts, redaction, transactional event creation | Accept arbitrary sensitive metadata; claim absolute immutability |
-| `packages/observability` | Pino config, redaction, metrics/tracing conventions | Record auth headers, secrets, or full action payloads |
-| `packages/config` | Typed startup configuration and secret references | Commit defaults that weaken production security |
-| `packages/ui` | Shared accessible visual components | Implement authorization decisions |
+| Component                 | Responsibility                                                             | Must not do                                                       |
+| ------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `apps/web`                | Human control-plane routes and UI                                          | Trust client role claims; evaluate security only in browser       |
+| `apps/gateway`            | Agent-facing runtime API and orchestration                                 | Execute tools; contain policy semantics in handlers               |
+| `apps/demo-agent`         | Synthetic invoice proposals and external execution simulation              | Contact banks/processors or use real credentials/data             |
+| `packages/db`             | Drizzle schema, migrations later, transactions, tenant-scoped repositories | Hide organization scope; expose raw unrestricted helpers casually |
+| `packages/policy-engine`  | Pure validation-ready condition matching and precedence                    | Perform I/O, read clock, execute code/regex/SQL, silently coerce  |
+| `packages/sdk-typescript` | Safe typed submission/polling client with timeout/idempotency guidance     | Execute customer tools or treat errors as allow                   |
+| `packages/shared`         | Wire/domain schemas, canonical types, constants                            | Accumulate service business logic indiscriminately                |
+| `packages/auth`           | Human auth integration, agent verifier, centralized RBAC/permissions       | Log credentials or accept client-supplied tenant authority        |
+| `packages/audit`          | Event contracts, redaction, transactional event creation                   | Accept arbitrary sensitive metadata; claim absolute immutability  |
+| `packages/observability`  | Pino config, redaction, metrics/tracing conventions                        | Record auth headers, secrets, or full action payloads             |
+| `packages/config`         | Typed startup configuration and secret references                          | Commit defaults that weaken production security                   |
+| `packages/ui`             | Shared accessible visual components                                        | Implement authorization decisions                                 |
 
 ## Authorization request lifecycle
 
@@ -127,21 +127,21 @@ No raw credential or authorization header enters action data, audit metadata, lo
 
 No migrations are created in Phase 0. All tenant-owned tables include `organization_id`; IDs use non-sequential opaque values, but opacity is not authorization. Timestamps are server-generated UTC. Security state changes use transactions and tenant-qualified uniqueness/foreign keys where practical.
 
-| Entity | Purpose and important fields | Relationships / constraints |
-|---|---|---|
-| `users` | Human identity (`id`, IdP subject/provider, display metadata, status, timestamps) | Identity unique by issuer + subject; no global role |
-| `organizations` | Tenant root (`id`, name/slug, status, timestamps) | Owns all tenant resources |
-| `organization_memberships` | Human membership and role (`organization_id`, `user_id`, role, status) | Unique org + user; references both; changes audited |
-| `environments` | Isolation/scope such as sandbox (`id`, `organization_id`, name, kind, status) | Unique org + name; agents/policies/requests reference tenant-consistent environment |
-| `agents` | Registered workload (`id`, `organization_id`, `environment_id`, name, status) | Unique within tenant/environment; owns keys and requests |
-| `agent_api_keys` | Non-secret key ID, verifier version/digest, optional pepper version, agent/org IDs, status, expiry, last-used metadata, revoked metadata | Raw secret absent; multiple keys support rotation; lookup key ID never bypasses org/agent validation |
-| `policies` | Stable policy identity, organization scope, name/status/target metadata | Has many immutable versions; active version pointer/change audited |
-| `policy_versions` | Immutable language version, normalized definition, content digest, author/time/version number | Unique policy + version; no in-place edits; referenced by evaluation evidence/join table if needed |
-| `decision_requests` | Immutable canonical proposal/envelope, digest/schema version, organization/environment/agent, tool/action, received/expiry timestamps, sensitivity-minimized display data | Digest binds approvals; one logical request per idempotency claim; never mutated after evaluation |
-| `decisions` | Initial/final decision status/effect, safe reason codes, engine version, decided time | One or versioned transitions per request (final schema choice); references exact matched policy versions via `decision_policy_matches` join if normalized |
-| `approval_requests` | Pending/approved/rejected/expired state, request/digest binding, required permission, expiry, resolver/time/version | At most one active request per decision request; conditional transition prevents reuse/races |
-| `audit_events` | Append-only-oriented schema-versioned event with org, event ID/type/time, actor/subject, correlation, safe metadata/digests | No update/delete application path; inserted transactionally with business state; integrity/archival hardening later |
-| `idempotency_records` | Organization, agent, operation, key hash, canonical request digest, state, response/request reference, expiry | Unique org + agent + operation + key hash; different digest conflicts; supports in-progress recovery semantics |
+| Entity                     | Purpose and important fields                                                                                                                                              | Relationships / constraints                                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`                    | Human identity (`id`, IdP subject/provider, display metadata, status, timestamps)                                                                                         | Identity unique by issuer + subject; no global role                                                                                                       |
+| `organizations`            | Tenant root (`id`, name/slug, status, timestamps)                                                                                                                         | Owns all tenant resources                                                                                                                                 |
+| `organization_memberships` | Human membership and role (`organization_id`, `user_id`, role, status)                                                                                                    | Unique org + user; references both; changes audited                                                                                                       |
+| `environments`             | Isolation/scope such as sandbox (`id`, `organization_id`, name, kind, status)                                                                                             | Unique org + name; agents/policies/requests reference tenant-consistent environment                                                                       |
+| `agents`                   | Registered workload (`id`, `organization_id`, `environment_id`, name, status)                                                                                             | Unique within tenant/environment; owns keys and requests                                                                                                  |
+| `agent_api_keys`           | Non-secret key ID, verifier version/digest, optional pepper version, agent/org IDs, status, expiry, last-used metadata, revoked metadata                                  | Raw secret absent; multiple keys support rotation; lookup key ID never bypasses org/agent validation                                                      |
+| `policies`                 | Stable policy identity, organization scope, name/status/target metadata                                                                                                   | Has many immutable versions; active version pointer/change audited                                                                                        |
+| `policy_versions`          | Immutable language version, normalized definition, content digest, author/time/version number                                                                             | Unique policy + version; no in-place edits; referenced by evaluation evidence/join table if needed                                                        |
+| `decision_requests`        | Immutable canonical proposal/envelope, digest/schema version, organization/environment/agent, tool/action, received/expiry timestamps, sensitivity-minimized display data | Digest binds approvals; one logical request per idempotency claim; never mutated after evaluation                                                         |
+| `decisions`                | Initial/final decision status/effect, safe reason codes, engine version, decided time                                                                                     | One or versioned transitions per request (final schema choice); references exact matched policy versions via `decision_policy_matches` join if normalized |
+| `approval_requests`        | Pending/approved/rejected/expired state, request/digest binding, required permission, expiry, resolver/time/version                                                       | At most one active request per decision request; conditional transition prevents reuse/races                                                              |
+| `audit_events`             | Append-only-oriented schema-versioned event with org, event ID/type/time, actor/subject, correlation, safe metadata/digests                                               | No update/delete application path; inserted transactionally with business state; integrity/archival hardening later                                       |
+| `idempotency_records`      | Organization, agent, operation, key hash, canonical request digest, state, response/request reference, expiry                                                             | Unique org + agent + operation + key hash; different digest conflicts; supports in-progress recovery semantics                                            |
 
 Likely supporting entities include `decision_policy_matches` for exact evaluated/matched version evidence and possibly `outbox_deliveries` only when external asynchronous export is introduced. These are not required to be implemented in the first schema cut.
 

@@ -1,0 +1,28 @@
+import { parseDatabaseConfig, parseWebConfig, type WebConfig } from '@bastion/config';
+import { createDatabase, type DatabaseRuntime } from '@bastion/db';
+import { createLogger } from '@bastion/observability';
+
+type WebRuntime = Readonly<{
+  config: WebConfig;
+  database: DatabaseRuntime;
+}>;
+
+let runtime: WebRuntime | undefined;
+
+export function getWebRuntime(): WebRuntime {
+  if (runtime !== undefined) return runtime;
+
+  const config = parseWebConfig(process.env);
+  const logger = createLogger({
+    environment: config.environment,
+    level: config.logLevel,
+    service: 'bastion-web',
+  });
+  const database = createDatabase(parseDatabaseConfig(process.env), {
+    onUnexpectedPoolError: () => logger.warn('database pool connection lost'),
+  });
+  logger.info('web runtime configuration validated');
+
+  runtime = Object.freeze({ config, database });
+  return runtime;
+}

@@ -1,0 +1,51 @@
+{
+  "name": "bastion",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.17.0 <25",
+    "pnpm": ">=11 <12"
+  },
+  "scripts": {
+    "build": "node scripts/run-with-env.mjs build:workspace",
+    "build:workspace": "turbo run build",
+    "build:packages": "turbo run build --filter=@bastion/config --filter=@bastion/observability --filter=@bastion/db",
+    "ci": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build",
+    "db:check": "node scripts/run-with-env.mjs db:check:workspace",
+    "db:check:workspace": "pnpm build:packages && pnpm --filter @bastion/db db:check",
+    "db:generate": "node scripts/run-with-env.mjs db:generate:workspace",
+    "db:generate:workspace": "pnpm build:packages && pnpm --filter @bastion/db db:generate",
+    "db:migrate": "node scripts/run-with-env.mjs db:migrate:workspace",
+    "db:migrate:workspace": "pnpm build:packages && pnpm --filter @bastion/db db:migrate",
+    "dev": "node scripts/run-with-env.mjs dev:workspace",
+    "dev:workspace": "pnpm build:packages && turbo run dev",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "infra:down": "docker compose --env-file .env -f infra/compose.yaml down",
+    "infra:logs": "docker compose --env-file .env -f infra/compose.yaml logs --follow postgres",
+    "infra:up": "docker compose --env-file .env -f infra/compose.yaml up --detach --wait postgres",
+    "lint": "pnpm lint:root && turbo run lint",
+    "lint:root": "eslint eslint.config.mjs scripts/*.mjs vitest.config.ts vitest.integration.config.ts",
+    "pretest": "pnpm build:packages",
+    "pretest:integration": "pnpm build:packages",
+    "test": "vitest run --config vitest.config.ts",
+    "test:integration": "node scripts/run-with-env.mjs test:integration:workspace",
+    "test:integration:workspace": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "turbo run typecheck"
+  },
+  "packageManager": "pnpm@11.11.0+sha512.4463f65fd80ed80d69bc1d4bf163ee94f605c7380fc318bb5b2ebe15f8cd12d49c51a4d59e951b401e764d3b6ca751cbf51bc50ed7001a6bcb4935e684c34882",
+  "devDependencies": {
+    "@eslint/js": "^9.39.4",
+    "@types/node": "^24.13.3",
+    "eslint": "^9.39.4",
+    "eslint-config-next": "^16.2.10",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.9.4",
+    "tsx": "^4.23.0",
+    "turbo": "^2.10.4",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.63.0",
+    "vitest": "^4.1.10"
+  }
+}

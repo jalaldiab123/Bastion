@@ -131,4 +131,7 @@ Milestone 5 can begin after shared validation/types are established in Milestone
 
 ## Current gate
 
-Only Milestone 1 is intended by the current task. Do not begin Milestone 2 without a separate instruction and review of the unresolved decisions in the Phase 0 documents.
+Milestone 2 / Phase 1 is the current authorized implementation scope. The monorepo foundation exists,
+but local Docker/PostgreSQL validation must be recorded before calling this milestone fully validated.
+Do not begin Milestone 3 without a separate instruction and review of Phase 1 results and unresolved
+identity/session decisions.

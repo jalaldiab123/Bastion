@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Phase 1 foundation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.4-alpine
+        env:
+          POSTGRES_DB: bastion_ci
+          POSTGRES_PASSWORD: bastion_ci_only_password
+          POSTGRES_USER: bastion_ci
+        options: >-
+          --health-cmd "pg_isready -U bastion_ci -d bastion_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+        ports:
+          - 5432:5432
+    env:
+      BASTION_CI: 'true'
+      DATABASE_URL: postgresql://bastion_ci:bastion_ci_only_password@127.0.0.1:5432/bastion_ci
+      GATEWAY_HOST: 127.0.0.1
+      GATEWAY_PORT: '3001'
+      LOG_LEVEL: silent
+      NODE_ENV: test
+      PORT: '3000'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared packages
+        run: pnpm build:packages
+
+      - name: Apply technical migration
+        run: pnpm db:migrate
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Run unit tests
+        run: pnpm test
+
+      - name: Run PostgreSQL integration tests
+        run: pnpm test:integration
+
+      - name: Build production applications
+        run: pnpm build

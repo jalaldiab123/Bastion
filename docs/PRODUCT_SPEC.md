@@ -14,13 +14,13 @@ Bastion authorizes actions; it does not execute arbitrary customer tools. The in
 
 Target customers are organizations deploying internal or customer-facing AI agents that need consistent action authorization, accountable human review, and evidence for operational investigation.
 
-| Persona | Goal | MVP role examples |
-|---|---|---|
-| Organization owner | Establish tenant, membership, and ultimate administration | `owner` |
-| Platform/security administrator | Register agents, issue/revoke keys, define/version policies, investigate events | `admin`, `security_admin` |
-| Operations reviewer | Review exact pending requests and resolve them safely | `operator` |
-| Auditor/read-only stakeholder | Inspect configurations, decisions, and timelines | `viewer` |
-| AI-agent developer/operator | Integrate an agent with the runtime API and handle final decisions/idempotency | agent credential, not a human role |
+| Persona                         | Goal                                                                            | MVP role examples                  |
+| ------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------- |
+| Organization owner              | Establish tenant, membership, and ultimate administration                       | `owner`                            |
+| Platform/security administrator | Register agents, issue/revoke keys, define/version policies, investigate events | `admin`, `security_admin`          |
+| Operations reviewer             | Review exact pending requests and resolve them safely                           | `operator`                         |
+| Auditor/read-only stakeholder   | Inspect configurations, decisions, and timelines                                | `viewer`                           |
+| AI-agent developer/operator     | Integrate an agent with the runtime API and handle final decisions/idempotency  | agent credential, not a human role |
 
 Permissions will be centralized. Role labels are not compared ad hoc in handlers. The exact permission matrix is a Milestone 3 deliverable.
 
@@ -112,11 +112,11 @@ The authorized demo tool/action is `invoice_payment.simulate` / `create`. The en
 
 ### Expected cases
 
-| Case | Conditions | Expected initial result |
-|---|---|---|
-| Automatic allow | USD amount < 1,000; approved vendor; permitted country; sandbox; authorized tool/action | `allow` |
-| Human review | USD amount >= 1,000 and < 10,000; approved vendor; permitted country; sandbox; authorized tool/action | `approval_required` |
-| Automatic deny | USD amount >= 10,000 **or** blocked vendor **or** prohibited country **or** unauthorized tool/action | `deny` |
+| Case            | Conditions                                                                                            | Expected initial result |
+| --------------- | ----------------------------------------------------------------------------------------------------- | ----------------------- |
+| Automatic allow | USD amount < 1,000; approved vendor; permitted country; sandbox; authorized tool/action               | `allow`                 |
+| Human review    | USD amount >= 1,000 and < 10,000; approved vendor; permitted country; sandbox; authorized tool/action | `approval_required`     |
+| Automatic deny  | USD amount >= 10,000 **or** blocked vendor **or** prohibited country **or** unauthorized tool/action  | `deny`                  |
 
 Any missing/invalid field, unsupported currency semantics, unmatched policy, evaluator/dependency error, or conflicting unsafe condition results in `deny` or a closed error that cannot be interpreted as permission. Deny precedence covers overlapping rules.
 

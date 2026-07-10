@@ -74,20 +74,20 @@ Missing is distinct from `null` and from an empty value. Because request schemas
 
 ## Operators
 
-| Operator | Left operand | Right operand | Exact semantics |
-|---|---|---|---|
-| `eq` | scalar | same-type scalar | strict value equality |
-| `neq` | scalar | same-type scalar | strict inequality; a missing field does **not** match |
-| `in` | scalar | non-empty same-type scalar array | right array contains the left value by strict equality |
-| `not_in` | scalar | non-empty same-type scalar array | present left value is absent from right array; missing does **not** match |
-| `gt` | finite safe integer | finite safe integer | left > right |
-| `gte` | finite safe integer | finite safe integer | left >= right |
-| `lt` | finite safe integer | finite safe integer | left < right |
-| `lte` | finite safe integer | finite safe integer | left <= right |
-| `contains` | string or homogeneous scalar array | same-type string/scalar | string contains substring by exact code-point sequence, or array contains scalar by strict equality |
-| `starts_with` | string | string | left begins with right by exact code-point sequence |
-| `ends_with` | string | string | left ends with right by exact code-point sequence |
-| `exists` | any field path | boolean | `true`: path is present; `false`: path is absent; comparison does not inspect truthiness |
+| Operator      | Left operand                       | Right operand                    | Exact semantics                                                                                     |
+| ------------- | ---------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `eq`          | scalar                             | same-type scalar                 | strict value equality                                                                               |
+| `neq`         | scalar                             | same-type scalar                 | strict inequality; a missing field does **not** match                                               |
+| `in`          | scalar                             | non-empty same-type scalar array | right array contains the left value by strict equality                                              |
+| `not_in`      | scalar                             | non-empty same-type scalar array | present left value is absent from right array; missing does **not** match                           |
+| `gt`          | finite safe integer                | finite safe integer              | left > right                                                                                        |
+| `gte`         | finite safe integer                | finite safe integer              | left >= right                                                                                       |
+| `lt`          | finite safe integer                | finite safe integer              | left < right                                                                                        |
+| `lte`         | finite safe integer                | finite safe integer              | left <= right                                                                                       |
+| `contains`    | string or homogeneous scalar array | same-type string/scalar          | string contains substring by exact code-point sequence, or array contains scalar by strict equality |
+| `starts_with` | string                             | string                           | left begins with right by exact code-point sequence                                                 |
+| `ends_with`   | string                             | string                           | left ends with right by exact code-point sequence                                                   |
+| `exists`      | any field path                     | boolean                          | `true`: path is present; `false`: path is absent; comparison does not inspect truthiness            |
 
 Strings are case-sensitive and Unicode-preserving after the request/schema's single documented normalization pass. Locale-aware comparison and normalization inside the engine are forbidden. Empty right strings for `contains`, `starts_with`, and `ends_with` should be rejected as unhelpful/overbroad. Ordering comparisons on strings are invalid.
 
@@ -119,13 +119,13 @@ Fixtures define exact synthetic approved/blocked vendor IDs and permitted/prohib
 
 Representative policy set for USD + `sandbox` + authorized demo target:
 
-| Priority outcome | Conditions (conceptual) | Effect |
-|---|---|---|
-| Block high amount | `currency eq USD` and `amount_minor gte 1000000` | `deny` |
-| Block vendor | `vendor_id in [synthetic blocked IDs]` | `deny` |
-| Block country | `destination_country in [synthetic prohibited codes]` | `deny` |
+| Priority outcome     | Conditions (conceptual)                                                                  | Effect             |
+| -------------------- | ---------------------------------------------------------------------------------------- | ------------------ |
+| Block high amount    | `currency eq USD` and `amount_minor gte 1000000`                                         | `deny`             |
+| Block vendor         | `vendor_id in [synthetic blocked IDs]`                                                   | `deny`             |
+| Block country        | `destination_country in [synthetic prohibited codes]`                                    | `deny`             |
 | Review middle amount | approved vendor, permitted country, `amount_minor gte 100000`, `amount_minor lt 1000000` | `require_approval` |
-| Allow low amount | approved vendor, permitted country, `amount_minor lt 100000` | `allow` |
+| Allow low amount     | approved vendor, permitted country, `amount_minor lt 100000`                             | `allow`            |
 
 All cases also require `sandbox`, the registered agent, `invoice_payment.simulate`, and `create` through the target. No-match, non-USD, missing classification, unauthorized target, invalid request, or engine failure denies by default. A blocked vendor or country wins even if an amount rule would allow/approve.
 

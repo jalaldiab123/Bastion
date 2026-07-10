@@ -1,0 +1,76 @@
+import { Writable } from 'node:stream';
+
+import { describe, expect, it } from 'vitest';
+
+import { createLogger, REDACTED_VALUE } from '../src/index.js';
+
+function captureLogs(): { destination: Writable; lines: string[] } {
+  const lines: string[] = [];
+  const destination = new Writable({
+    write(chunk, _encoding, callback) {
+      lines.push(String(chunk));
+      callback();
+    },
+  });
+  return { destination, lines };
+}
+
+describe('structured logger', () => {
+  it('adds service context and redacts sensitive fields', () => {
+    const { destination, lines } = captureLogs();
+    const logger = createLogger(
+      { environment: 'test', level: 'info', service: 'logger-test' },
+      destination,
+    );
+
+    logger.info(
+      {
+        apiKey: 'api-key-sentinel',
+        req: {
+          body: { password: 'body-password-sentinel' },
+          headers: {
+            authorization: 'Bearer authorization-sentinel',
+            cookie: 'session=cookie-sentinel',
+          },
+          id: 'request-1',
+          method: 'POST',
+          url: '/example',
+        },
+        token: 'token-sentinel',
+      },
+      'redaction test',
+    );
+
+    const output = lines.join('');
+    expect(output).toContain('logger-test');
+    expect(output).toContain(REDACTED_VALUE);
+    expect(output).not.toContain('api-key-sentinel');
+    expect(output).not.toContain('authorization-sentinel');
+    expect(output).not.toContain('cookie-sentinel');
+    expect(output).not.toContain('token-sentinel');
+    expect(output).not.toContain('body-password-sentinel');
+  });
+
+  it('does not serialize complete request headers or bodies', () => {
+    const { destination, lines } = captureLogs();
+    const logger = createLogger(
+      { environment: 'test', level: 'info', service: 'logger-test' },
+      destination,
+    );
+
+    logger.info({
+      req: {
+        body: { harmless: 'body-sentinel' },
+        headers: { 'x-custom': 'header-sentinel' },
+        id: 'request-2',
+        method: 'GET',
+        url: '/safe',
+      },
+    });
+
+    const output = lines.join('');
+    expect(output).toContain('request-2');
+    expect(output).not.toContain('body-sentinel');
+    expect(output).not.toContain('header-sentinel');
+  });
+});

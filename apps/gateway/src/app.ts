@@ -1,0 +1,82 @@
+import { randomUUID } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
+
+import Fastify from 'fastify';
+
+import type { GatewayConfig } from '@bastion/config';
+import type { Logger } from '@bastion/observability';
+
+import { createLivenessResponse, createReadinessResponse, GATEWAY_SERVICE } from './health.js';
+
+export const MAX_BODY_BYTES = 1_048_576;
+export const MAX_URL_CHARACTERS = 2_048;
+export const REQUEST_TIMEOUT_MILLISECONDS = 10_000;
+
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
+
+export type BuildServerOptions = Readonly<{
+  checkDatabase: () => Promise<void>;
+  config: GatewayConfig;
+  logger: Logger;
+}>;
+
+function requestIdFromHeader(request: IncomingMessage): string {
+  const header = request.headers['x-request-id'];
+  if (typeof header === 'string' && REQUEST_ID_PATTERN.test(header)) {
+    return header;
+  }
+  return randomUUID();
+}
+
+function safeErrorBody(requestId: string, status: 'error' | 'not_found') {
+  return {
+    requestId,
+    service: GATEWAY_SERVICE,
+    status,
+    timestamp: new Date().toISOString(),
+  } as const;
+}
+
+export function buildServer(options: BuildServerOptions) {
+  const server = Fastify({
+    bodyLimit: MAX_BODY_BYTES,
+    connectionTimeout: REQUEST_TIMEOUT_MILLISECONDS,
+    genReqId: requestIdFromHeader,
+    keepAliveTimeout: 5_000,
+    loggerInstance: options.logger,
+    requestTimeout: REQUEST_TIMEOUT_MILLISECONDS,
+    routerOptions: { maxParamLength: 100 },
+  });
+
+  server.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+    if (request.raw.url !== undefined && request.raw.url.length > MAX_URL_CHARACTERS) {
+      await reply.code(414).send(safeErrorBody(request.id, 'error'));
+    }
+  });
+
+  server.get('/health/live', async (_request, reply) => {
+    await reply.code(200).send(createLivenessResponse());
+  });
+
+  server.get('/health/ready', async (_request, reply) => {
+    const response = await createReadinessResponse(options.checkDatabase);
+    await reply.code(response.status === 'ready' ? 200 : 503).send(response);
+  });
+
+  server.setNotFoundHandler(async (request, reply) => {
+    await reply.code(404).send(safeErrorBody(request.id, 'not_found'));
+  });
+
+  server.setErrorHandler(async (error, request, reply) => {
+    request.log.error(
+      { errorName: error instanceof Error ? error.name : 'UnknownError', requestId: request.id },
+      'request failed',
+    );
+    if (!reply.sent) {
+      await reply.code(500).send(safeErrorBody(request.id, 'error'));
+    }
+  });
+
+  return server;
+}
