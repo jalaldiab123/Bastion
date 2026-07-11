@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { isAllowedMutationOrigin, SESSION_COOKIE_NAME } from '@bastion/auth';
 import { DomainError } from '@bastion/shared';
 
-const MAX_FORM_BYTES = 64 * 1_024;
+export const DEFAULT_MAX_FORM_BYTES = 64 * 1_024;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
 const FORM_CONTENT_TYPE_PATTERN = /^application\/x-www-form-urlencoded(?:\s*;\s*charset=utf-8)?$/iu;
 
@@ -28,6 +28,7 @@ export function sessionCookieFromRequest(request: Request): string | undefined {
 export async function validatedFormData(
   request: Request,
   expectedOrigin: string,
+  maxBytes: number = DEFAULT_MAX_FORM_BYTES,
 ): Promise<FormData> {
   if (!isAllowedMutationOrigin(request.headers.get('origin'), expectedOrigin)) {
     throw new DomainError('csrf_rejected');
@@ -39,7 +40,7 @@ export async function validatedFormData(
   const contentLengthHeader = request.headers.get('content-length');
   if (
     contentLengthHeader !== null &&
-    (!/^\d{1,10}$/u.test(contentLengthHeader) || Number(contentLengthHeader) > MAX_FORM_BYTES)
+    (!/^\d{1,10}$/u.test(contentLengthHeader) || Number(contentLengthHeader) > maxBytes)
   ) {
     throw new DomainError('invalid_input');
   }
@@ -52,7 +53,7 @@ export async function validatedFormData(
     const result = await reader.read();
     if (result.done) break;
     totalBytes += result.value.byteLength;
-    if (totalBytes > MAX_FORM_BYTES) {
+    if (totalBytes > maxBytes) {
       await reader.cancel();
       throw new DomainError('invalid_input');
     }
@@ -88,6 +89,7 @@ export function safeErrorQuery(error: unknown): string {
     if (error.code === 'csrf_rejected') return 'request_rejected';
     if (error.code === 'development_auth_unavailable') return 'unavailable';
     if (error.code === 'last_owner') return 'last_owner';
+    if (error.code === 'stale_revision') return 'stale_revision';
   }
   return 'request_failed';
 }

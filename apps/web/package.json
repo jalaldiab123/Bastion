@@ -16,6 +16,7 @@
     "@bastion/config": "workspace:*",
     "@bastion/db": "workspace:*",
     "@bastion/observability": "workspace:*",
+    "@bastion/policy-engine": "workspace:*",
     "@bastion/shared": "workspace:*",
     "next": "^16.2.10",
     "react": "^19.2.7",

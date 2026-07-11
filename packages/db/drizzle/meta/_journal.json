@@ -29,6 +29,13 @@
       "when": 1783759333242,
       "tag": "0003_nappy_mystique",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1783783715241,
+      "tag": "0004_outstanding_mauler",
+      "breakpoints": true
     }
   ]
 }

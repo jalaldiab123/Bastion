@@ -22,6 +22,10 @@ const sensitiveNames = [
   'apiKey',
   'privateKey',
   'verifier',
+  'policyDocument',
+  'simulationAttributes',
+  'attributes',
+  'document',
 ];
 
 export const REDACTION_PATHS = Object.freeze([

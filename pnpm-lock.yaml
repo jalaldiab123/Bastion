@@ -77,6 +77,9 @@ importers:
       '@bastion/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      '@bastion/policy-engine':
+        specifier: workspace:*
+        version: link:../../packages/policy-engine
       '@bastion/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -126,6 +129,9 @@ importers:
       '@bastion/config':
         specifier: workspace:*
         version: link:../config
+      '@bastion/policy-engine':
+        specifier: workspace:*
+        version: link:../policy-engine
       '@bastion/shared':
         specifier: workspace:*
         version: link:../shared
@@ -151,6 +157,12 @@ importers:
       pino:
         specifier: ^10.3.1
         version: 10.3.1
+
+  packages/policy-engine:
+    dependencies:
+      zod:
+        specifier: ^4.3.6
+        version: 4.4.3
 
   packages/shared:
     dependencies:

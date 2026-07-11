@@ -1,0 +1,20 @@
+export const POLICY_SCHEMA_VERSION = 1 as const;
+export const POLICY_ENGINE_VERSION = '1.0.0' as const;
+export const MAX_POLICY_DOCUMENT_BYTES = 32 * 1_024;
+export const MAX_SIMULATION_ATTRIBUTES_BYTES = 16 * 1_024;
+export const MAX_ACTIVE_POLICY_VERSIONS = 32;
+export const MAX_RULES_PER_POLICY = 32;
+export const MAX_CONDITIONS_PER_RULE = 16;
+export const MAX_MATCH_LIST_ENTRIES = 32;
+export const MAX_COMPARISON_ARRAY_ENTRIES = 32;
+export const MAX_ATTRIBUTE_DEPTH = 8;
+export const MAX_ATTRIBUTE_PROPERTIES = 128;
+export const MAX_ATTRIBUTE_ARRAY_LENGTH = 32;
+export const MAX_ATTRIBUTE_KEY_CHARACTERS = 64;
+export const MAX_SCALAR_STRING_CHARACTERS = 256;
+export const MAX_CONDITION_PATH_CHARACTERS = 128;
+export const MAX_CONDITION_PATH_SEGMENTS = 8;
+export const MAX_POLICY_DESCRIPTION_CHARACTERS = 500;
+export const MAX_JSON_STRUCTURE_DEPTH = 16;
+
+export const DANGEROUS_PROPERTY_NAMES = new Set(['__proto__', 'prototype', 'constructor']);

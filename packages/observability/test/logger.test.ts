@@ -101,4 +101,20 @@ describe('structured logger', () => {
       expect(output).not.toContain(sentinel);
     }
   });
+
+  it('redacts policy documents and simulation attributes', () => {
+    const { destination, lines } = captureLogs();
+    const logger = createLogger(
+      { environment: 'test', level: 'info', service: 'logger-test' },
+      destination,
+    );
+    logger.info({
+      policyDocument: 'policy-document-sentinel',
+      simulation: { attributes: 'simulation-attributes-sentinel' },
+    });
+    const output = lines.join('');
+    expect(output).toContain(REDACTED_VALUE);
+    expect(output).not.toContain('policy-document-sentinel');
+    expect(output).not.toContain('simulation-attributes-sentinel');
+  });
 });

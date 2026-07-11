@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify Phase 3 agent identity foundation
+    name: Verify Phase 4 policy foundation
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:

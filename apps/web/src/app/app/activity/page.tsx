@@ -29,9 +29,12 @@ export default async function ActivityPage({
 
   return (
     <>
-      <p className="eyebrow">Tenant administration</p>
+      <p className="eyebrow">Control-plane administration</p>
       <h1>Administrative Activity</h1>
-      <p>This list contains human tenant-administration events only. It is not agent history.</p>
+      <p>
+        This list contains human administrative configuration events only. It is not runtime agent
+        activity or authorization history.
+      </p>
       <div className="card-list">
         {activity.items.map((item, index) => (
           <section key={`${item.occurredAt.toISOString()}-${item.eventType}-${index}`}>

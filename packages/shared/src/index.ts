@@ -7,6 +7,8 @@ export const MEMBERSHIP_STATUSES = ['active', 'inactive'] as const;
 export const ENVIRONMENT_TYPES = ['sandbox', 'staging', 'production', 'custom'] as const;
 export const ENVIRONMENT_STATUSES = ['active', 'disabled'] as const;
 export const AGENT_STATUSES = ['active', 'disabled'] as const;
+export const POLICY_STATUSES = ['active', 'archived'] as const;
+export const POLICY_VERSION_STATUSES = ['draft', 'published'] as const;
 
 export type UserStatus = (typeof USER_STATUSES)[number];
 export type OrganizationStatus = (typeof ORGANIZATION_STATUSES)[number];
@@ -15,6 +17,8 @@ export type MembershipStatus = (typeof MEMBERSHIP_STATUSES)[number];
 export type EnvironmentType = (typeof ENVIRONMENT_TYPES)[number];
 export type EnvironmentStatus = (typeof ENVIRONMENT_STATUSES)[number];
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
+export type PolicyStatus = (typeof POLICY_STATUSES)[number];
+export type PolicyVersionStatus = (typeof POLICY_VERSION_STATUSES)[number];
 
 function containsAsciiControlCharacter(value: string): boolean {
   for (const character of value) {
@@ -79,6 +83,23 @@ export const agentCredentialExpirationSchema = z.union([
   z.date(),
   z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
 ]);
+export const policyKeySchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(3)
+  .max(63)
+  .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])$/u);
+export const policyDisplayNameSchema = safeDisplayText.max(120);
+export const policyDescriptionSchema = z.union([
+  z.null(),
+  z
+    .string()
+    .trim()
+    .max(500)
+    .refine((value) => !containsAsciiControlCharacter(value), 'must not contain control characters')
+    .transform((value) => (value.length === 0 ? null : value)),
+]);
 
 export const developmentLoginInputSchema = z.object({ email: normalizedEmailSchema });
 export const createOrganizationInputSchema = z.object({
@@ -136,6 +157,41 @@ export const revokeAgentCredentialInputSchema = z.object({
   agentId: opaqueIdSchema,
   credentialId: opaqueIdSchema,
 });
+export const createPolicyInputSchema = z.object({
+  description: policyDescriptionSchema,
+  displayName: policyDisplayNameSchema,
+  environmentId: opaqueIdSchema,
+  key: policyKeySchema,
+});
+export const updatePolicyInputSchema = z.object({
+  description: policyDescriptionSchema,
+  displayName: policyDisplayNameSchema,
+  policyId: opaqueIdSchema,
+});
+export const policyIdInputSchema = z.object({ policyId: opaqueIdSchema });
+export const policyVersionInputSchema = z.object({
+  policyId: opaqueIdSchema,
+  versionId: opaqueIdSchema,
+});
+export const updatePolicyDraftInputSchema = z.object({
+  document: z.string().min(1).max(131_072),
+  expectedRevision: z.coerce.number().int().min(1).max(2_147_483_647),
+  policyId: opaqueIdSchema,
+  versionId: opaqueIdSchema,
+});
+export const publishPolicyVersionInputSchema = z.object({
+  expectedRevision: z.coerce.number().int().min(1).max(2_147_483_647),
+  policyId: opaqueIdSchema,
+  versionId: opaqueIdSchema,
+});
+export const simulatePolicyInputSchema = z.object({
+  action: z.string().min(1).max(64),
+  agentId: opaqueIdSchema,
+  attributes: z.string().min(1).max(65_536),
+  environmentId: opaqueIdSchema,
+  resourceType: z.string().max(64).optional(),
+  tool: z.string().min(1).max(64),
+});
 export const activityPageSchema = z.coerce.number().int().min(1).max(100).default(1);
 
 export const DOMAIN_ERROR_CODES = [
@@ -147,6 +203,7 @@ export const DOMAIN_ERROR_CODES = [
   'development_auth_unavailable',
   'csrf_rejected',
   'last_owner',
+  'stale_revision',
 ] as const;
 export type DomainErrorCode = (typeof DOMAIN_ERROR_CODES)[number];
 

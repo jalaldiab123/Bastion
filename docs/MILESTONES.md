@@ -138,4 +138,7 @@ centralized RBAC, membership/environment administration, owner-invariant concurr
 adversarial tenant tests, minimal control-plane pages, and the bounded Administrative Activity list.
 Phase 3 implements Milestone 4's bounded agent registry, environment binding, one-time credential
 issuance, runtime authentication proof, revocation, safe metadata, and administrative events. It
-does not begin the pure policy engine or authorization gateway milestones.
+is followed by Phase 4, which implements Milestone 5's pure deterministic language plus the
+policy/version persistence and human simulator needed to administer it. Phase 4 deliberately stops
+before Milestone 6's runtime authorization requests, decisions, idempotency, approvals, or gateway
+authorization endpoint.

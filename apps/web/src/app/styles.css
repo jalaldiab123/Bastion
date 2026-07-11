@@ -134,6 +134,21 @@ textarea {
   resize: vertical;
 }
 
+textarea.policy-document {
+  min-height: 24rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.875rem;
+}
+
+.policy-document-readonly {
+  max-height: 32rem;
+  overflow: auto;
+  padding: 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #080d15;
+}
+
 .credential-reveal {
   margin-top: 1.5rem;
   padding: 1rem;

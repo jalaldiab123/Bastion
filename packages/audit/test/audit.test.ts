@@ -70,6 +70,20 @@ describe('administrative event metadata', () => {
     ).toEqual({ previousStatus: 'active', revokedCount: 2 });
   });
 
+  it('allows only bounded Phase 4 policy metadata and rejects documents', () => {
+    expect(
+      createAdministrativeAuditMetadata('policy.version_published', {
+        draftRevision: 3,
+        versionNumber: 2,
+      }),
+    ).toEqual({ draftRevision: 3, versionNumber: 2 });
+    expect(() =>
+      createAdministrativeAuditMetadata('policy.version_published', {
+        document: '{"secret":"sentinel"}',
+      }),
+    ).toThrow('Unexpected audit metadata key');
+  });
+
   it('allows no metadata for organization switching', () => {
     expect(createAdministrativeAuditMetadata('session.active_organization_changed', {})).toEqual(
       {},

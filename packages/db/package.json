@@ -23,6 +23,7 @@
     "@bastion/audit": "workspace:*",
     "@bastion/config": "workspace:*",
     "@bastion/auth": "workspace:*",
+    "@bastion/policy-engine": "workspace:*",
     "@bastion/shared": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "pg": "^8.22.0"

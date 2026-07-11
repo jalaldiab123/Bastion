@@ -15,8 +15,10 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
+import type { PgTableExtraConfigValue } from 'drizzle-orm/pg-core';
 
 import type { SafeAuditMetadata } from '@bastion/audit';
+import type { PolicyDocument } from '@bastion/policy-engine';
 import {
   ENVIRONMENT_STATUSES,
   ENVIRONMENT_TYPES,
@@ -25,6 +27,8 @@ import {
   ORGANIZATION_STATUSES,
   USER_STATUSES,
   AGENT_STATUSES,
+  POLICY_STATUSES,
+  POLICY_VERSION_STATUSES,
 } from '@bastion/shared';
 
 export const userStatusEnum = pgEnum('user_status', USER_STATUSES);
@@ -36,6 +40,8 @@ export const environmentStatusEnum = pgEnum('environment_status', ENVIRONMENT_ST
 export const auditActorTypeEnum = pgEnum('audit_actor_type', ['anonymous', 'system', 'user']);
 export const auditOutcomeEnum = pgEnum('audit_outcome', ['failure', 'success']);
 export const agentStatusEnum = pgEnum('agent_status', AGENT_STATUSES);
+export const policyStatusEnum = pgEnum('policy_status', POLICY_STATUSES);
+export const policyVersionStatusEnum = pgEnum('policy_version_status', POLICY_VERSION_STATUSES);
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => 'bytea',
@@ -193,6 +199,115 @@ export const agents = pgTable(
     check(
       'agents_status_disabled_at_check',
       sql`(${table.status} = 'active' and ${table.disabledAt} is null) or (${table.status} = 'disabled' and ${table.disabledAt} is not null)`,
+    ),
+  ],
+);
+
+export const policies = pgTable(
+  'policies',
+  {
+    activeVersionId: uuid('active_version_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    description: varchar('description', { length: 500 }),
+    displayName: varchar('display_name', { length: 120 }).notNull(),
+    environmentId: uuid('environment_id').notNull(),
+    id: uuid('id').primaryKey(),
+    key: varchar('key', { length: 63 }).notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    status: policyStatusEnum('status').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    unique('policies_org_id_unique').on(table.organizationId, table.id),
+    unique('policies_org_environment_key_unique').on(
+      table.organizationId,
+      table.environmentId,
+      table.key,
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.environmentId],
+      foreignColumns: [environments.organizationId, environments.id],
+      name: 'policies_environment_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [table.organizationId, table.id, table.activeVersionId],
+      foreignColumns: [policyVersions.organizationId, policyVersions.policyId, policyVersions.id],
+      name: 'policies_active_version_tenant_fk',
+    }).onDelete('restrict'),
+    index('policies_org_environment_status_idx').on(
+      table.organizationId,
+      table.environmentId,
+      table.status,
+    ),
+    check(
+      'policies_key_check',
+      sql`char_length(${table.key}) between 3 and 63 and ${table.key} = lower(btrim(${table.key})) and ${table.key} ~ '^[a-z0-9][a-z0-9-]*[a-z0-9]$'`,
+    ),
+  ],
+);
+
+export const policyVersions = pgTable(
+  'policy_versions',
+  {
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    document: jsonb('document').$type<PolicyDocument>().notNull(),
+    documentHash: bytea('document_hash').notNull(),
+    draftRevision: integer('draft_revision').notNull(),
+    id: uuid('id').primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    policyId: uuid('policy_id').notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    publishedByUserId: uuid('published_by_user_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    status: policyVersionStatusEnum('status').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    versionNumber: integer('version_number').notNull(),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    unique('policy_versions_org_policy_id_unique').on(
+      table.organizationId,
+      table.policyId,
+      table.id,
+    ),
+    unique('policy_versions_org_policy_number_unique').on(
+      table.organizationId,
+      table.policyId,
+      table.versionNumber,
+    ),
+    uniqueIndex('policy_versions_one_draft_unique')
+      .on(table.organizationId, table.policyId)
+      .where(sql`${table.status} = 'draft'`),
+    foreignKey({
+      columns: [table.organizationId, table.policyId],
+      foreignColumns: [policies.organizationId, policies.id],
+      name: 'policy_versions_policy_tenant_fk',
+    }).onDelete('restrict'),
+    index('policy_versions_org_policy_status_idx').on(
+      table.organizationId,
+      table.policyId,
+      table.status,
+      table.versionNumber,
+    ),
+    check(
+      'policy_versions_document_hash_length_check',
+      sql`octet_length(${table.documentHash}) = 32`,
+    ),
+    check('policy_versions_draft_revision_check', sql`${table.draftRevision} > 0`),
+    check('policy_versions_version_number_check', sql`${table.versionNumber} > 0`),
+    check(
+      'policy_versions_publication_state_check',
+      sql`(${table.status} = 'draft' and ${table.publishedAt} is null and ${table.publishedByUserId} is null) or (${table.status} = 'published' and ${table.publishedAt} is not null and ${table.publishedByUserId} is not null)`,
     ),
   ],
 );

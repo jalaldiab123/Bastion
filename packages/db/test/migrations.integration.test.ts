@@ -11,11 +11,11 @@ import { parseDatabaseConfig } from '@bastion/config';
 import { assertLocalDatabaseUrl } from '../src/index.js';
 
 describe('reviewed migration chain', () => {
-  it('applies 0000 through 0003 to a disposable local database and cleans it up', async () => {
+  it('applies 0000 through 0004 to a disposable local database and cleans it up', async () => {
     const sourceUrl = parseDatabaseConfig(process.env).databaseUrl;
     assertLocalDatabaseUrl(sourceUrl, 'Migration integration test');
-    const databaseName = `bastion_phase3_${randomUUID().replaceAll('-', '_')}`;
-    if (!/^bastion_phase3_[a-z0-9_]+$/u.test(databaseName)) {
+    const databaseName = `bastion_phase4_${randomUUID().replaceAll('-', '_')}`;
+    if (!/^bastion_phase4_[a-z0-9_]+$/u.test(databaseName)) {
       throw new Error('Unsafe temporary database name');
     }
     const adminUrl = new URL(sourceUrl);
@@ -41,17 +41,23 @@ describe('reviewed migration chain', () => {
         'environments',
         'organization_memberships',
         'organizations',
+        'policies',
+        'policy_versions',
         'system_migration_probe',
         'user_sessions',
         'users',
       ]);
       const constraints = await target.query<{ constraint_name: string }>(
-        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials')`,
+        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions')`,
       );
       const names = new Set(constraints.rows.map((row) => row.constraint_name));
       expect(names).toContain('agents_environment_tenant_fk');
       expect(names).toContain('agent_credentials_agent_tenant_fk');
       expect(names).toContain('agent_credentials_verifier_length_check');
+      expect(names).toContain('policies_environment_tenant_fk');
+      expect(names).toContain('policies_active_version_tenant_fk');
+      expect(names).toContain('policy_versions_policy_tenant_fk');
+      expect(names).toContain('policy_versions_document_hash_length_check');
     } finally {
       await target?.end();
       await admin.query(`drop database if exists "${databaseName}" with (force)`);

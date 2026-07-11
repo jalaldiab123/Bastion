@@ -106,6 +106,19 @@ describe('gateway server', () => {
     await server.close();
   });
 
+  it('does not expose a Phase 5 authorization endpoint', async () => {
+    const server = makeServer(vi.fn().mockResolvedValue(undefined));
+    const response = await server.inject({
+      method: 'POST',
+      payload: { action: 'synthetic' },
+      url: '/v1/authorize',
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.body).not.toContain('allow');
+    expect(response.body).not.toContain('decision');
+    await server.close();
+  });
+
   it('returns safe authenticated agent identity from the injected verifier', async () => {
     const issued = issueAgentCredentialToken();
     const authenticateAgent = vi.fn().mockResolvedValue({
