@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify Phase 2 tenant foundation
+    name: Verify Phase 3 agent identity foundation
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -28,7 +28,6 @@ jobs:
         ports:
           - 5432:5432
     env:
-      BASTION_CI: 'true'
       DATABASE_URL: postgresql://bastion_ci:bastion_ci_only_password@127.0.0.1:5432/bastion_ci
       DEV_AUTH_ENABLED: 'true'
       GATEWAY_HOST: 127.0.0.1

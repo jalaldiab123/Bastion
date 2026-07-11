@@ -42,6 +42,34 @@ describe('administrative event metadata', () => {
     ).toThrow('Unexpected audit metadata key');
   });
 
+  it('allows only safe Phase 3 agent and public-prefix metadata', () => {
+    expect(
+      createAdministrativeAuditMetadata('agent.credential_issued', {
+        agentId: '20000000-0000-4000-8000-000000000001',
+        expiresAt: null,
+        publicPrefix: 'bst_agent_v1.30000000-0000-4000-8000-000000000001',
+      }),
+    ).toEqual({
+      agentId: '20000000-0000-4000-8000-000000000001',
+      expiresAt: null,
+      publicPrefix: 'bst_agent_v1.30000000-0000-4000-8000-000000000001',
+    });
+    expect(() =>
+      createAdministrativeAuditMetadata('agent.credential_issued', {
+        rawToken: 'synthetic-secret',
+      }),
+    ).toThrow('Unexpected audit metadata key');
+  });
+
+  it('allows the non-sensitive agent-disable revocation count', () => {
+    expect(
+      createAdministrativeAuditMetadata('agent.disabled', {
+        previousStatus: 'active',
+        revokedCount: 2,
+      }),
+    ).toEqual({ previousStatus: 'active', revokedCount: 2 });
+  });
+
   it('allows no metadata for organization switching', () => {
     expect(createAdministrativeAuditMetadata('session.active_organization_changed', {})).toEqual(
       {},

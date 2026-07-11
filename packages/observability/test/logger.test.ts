@@ -73,4 +73,32 @@ describe('structured logger', () => {
     expect(output).not.toContain('body-sentinel');
     expect(output).not.toContain('header-sentinel');
   });
+
+  it('redacts Phase 3 agent credential fields', () => {
+    const { destination, lines } = captureLogs();
+    const logger = createLogger(
+      { environment: 'test', level: 'info', service: 'logger-test' },
+      destination,
+    );
+
+    logger.info({
+      agentCredential: 'agent-credential-sentinel',
+      bearer: 'bearer-sentinel',
+      credential: { verifier: 'verifier-sentinel' },
+      hash: 'hash-sentinel',
+      headers: { Authorization: 'authorization-sentinel' },
+    });
+
+    const output = lines.join('');
+    expect(output).toContain(REDACTED_VALUE);
+    for (const sentinel of [
+      'agent-credential-sentinel',
+      'authorization-sentinel',
+      'bearer-sentinel',
+      'hash-sentinel',
+      'verifier-sentinel',
+    ]) {
+      expect(output).not.toContain(sentinel);
+    }
+  });
 });

@@ -49,6 +49,7 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
         <Link href="/app">Organization</Link>
         <Link href="/app/members">Members</Link>
         <Link href="/app/environments">Environments</Link>
+        <Link href="/app/agents">Agents</Link>
         {hasPermission(session.role, 'activity:view') ? (
           <Link href="/app/activity">Administrative Activity</Link>
         ) : null}

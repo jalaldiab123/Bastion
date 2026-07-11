@@ -13,6 +13,14 @@ export const CONTROL_PLANE_PERMISSIONS = [
   'environments:update',
   'environments:change_status',
   'activity:view',
+  'agents:view',
+  'agents:create',
+  'agents:update',
+  'agents:disable',
+  'agents:reactivate',
+  'agent_credentials:view',
+  'agent_credentials:issue',
+  'agent_credentials:revoke',
 ] as const;
 
 export type ControlPlanePermission = (typeof CONTROL_PLANE_PERMISSIONS)[number];
@@ -22,6 +30,7 @@ const BASIC_READ_PERMISSIONS = [
   'organization:view',
   'members:view',
   'environments:view',
+  'agents:view',
 ] as const satisfies readonly ControlPlanePermission[];
 
 export const ROLE_PERMISSIONS = Object.freeze({
@@ -36,8 +45,21 @@ export const ROLE_PERMISSIONS = Object.freeze({
     'environments:update',
     'environments:change_status',
     'activity:view',
+    'agents:create',
+    'agents:update',
+    'agents:disable',
+    'agents:reactivate',
+    'agent_credentials:view',
+    'agent_credentials:issue',
+    'agent_credentials:revoke',
   ],
-  security_admin: [...BASIC_READ_PERMISSIONS, 'activity:view'],
+  security_admin: [
+    ...BASIC_READ_PERMISSIONS,
+    'activity:view',
+    'agents:disable',
+    'agent_credentials:view',
+    'agent_credentials:revoke',
+  ],
   operator: BASIC_READ_PERMISSIONS,
   viewer: BASIC_READ_PERMISSIONS,
 } satisfies Readonly<Record<Role, readonly ControlPlanePermission[]>>);

@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { opaqueIdSchema, type UserStatus } from '@bastion/shared';
 
 export * from './permissions.js';
+export * from './agent-credentials.js';
 
 export const SESSION_COOKIE_NAME = 'bastion_session';
 export const SESSION_TTL_MILLISECONDS = 8 * 60 * 60 * 1_000;

@@ -120,12 +120,32 @@ form {
 
 input,
 select,
+textarea,
 button {
   min-height: 2.75rem;
   padding: 0.65rem 0.8rem;
   border: 1px solid #526780;
   border-radius: 0.45rem;
   font: inherit;
+}
+
+textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+.credential-reveal {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border: 2px solid #d6a84b;
+  border-radius: 0.5rem;
+}
+
+.credential-reveal code {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 1rem;
+  background: #080d15;
 }
 
 button {

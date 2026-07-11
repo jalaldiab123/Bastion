@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  customType,
   foreignKey,
   index,
   integer,
@@ -23,6 +24,7 @@ import {
   MEMBERSHIP_STATUSES,
   ORGANIZATION_STATUSES,
   USER_STATUSES,
+  AGENT_STATUSES,
 } from '@bastion/shared';
 
 export const userStatusEnum = pgEnum('user_status', USER_STATUSES);
@@ -33,6 +35,11 @@ export const environmentTypeEnum = pgEnum('environment_type', ENVIRONMENT_TYPES)
 export const environmentStatusEnum = pgEnum('environment_status', ENVIRONMENT_STATUSES);
 export const auditActorTypeEnum = pgEnum('audit_actor_type', ['anonymous', 'system', 'user']);
 export const auditOutcomeEnum = pgEnum('audit_outcome', ['failure', 'success']);
+export const agentStatusEnum = pgEnum('agent_status', AGENT_STATUSES);
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => 'bytea',
+});
 
 export const systemMigrationProbe = pgTable('system_migration_probe', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -140,6 +147,103 @@ export const environments = pgTable(
     unique('environments_org_id_unique').on(table.organizationId, table.id),
     index('environments_org_status_idx').on(table.organizationId, table.status),
     index('environments_org_type_idx').on(table.organizationId, table.type),
+  ],
+);
+
+export const agents = pgTable(
+  'agents',
+  {
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    description: varchar('description', { length: 500 }),
+    disabledAt: timestamp('disabled_at', { withTimezone: true }),
+    displayName: varchar('display_name', { length: 120 }).notNull(),
+    environmentId: uuid('environment_id').notNull(),
+    id: uuid('id').primaryKey(),
+    key: varchar('key', { length: 63 }).notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    status: agentStatusEnum('status').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    unique('agents_org_id_unique').on(table.organizationId, table.id),
+    unique('agents_org_environment_key_unique').on(
+      table.organizationId,
+      table.environmentId,
+      table.key,
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.environmentId],
+      foreignColumns: [environments.organizationId, environments.id],
+      name: 'agents_environment_tenant_fk',
+    }).onDelete('restrict'),
+    index('agents_org_environment_status_idx').on(
+      table.organizationId,
+      table.environmentId,
+      table.status,
+    ),
+    check(
+      'agents_key_check',
+      sql`char_length(${table.key}) between 3 and 63 and ${table.key} = lower(btrim(${table.key})) and ${table.key} ~ '^[a-z0-9][a-z0-9-]*[a-z0-9]$'`,
+    ),
+    check(
+      'agents_status_disabled_at_check',
+      sql`(${table.status} = 'active' and ${table.disabledAt} is null) or (${table.status} = 'disabled' and ${table.disabledAt} is not null)`,
+    ),
+  ],
+);
+
+export const agentCredentials = pgTable(
+  'agent_credentials',
+  {
+    agentId: uuid('agent_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    id: uuid('id').primaryKey(),
+    label: varchar('label', { length: 120 }).notNull(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    publicPrefix: varchar('public_prefix', { length: 64 }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedByUserId: uuid('revoked_by_user_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    verifier: bytea('verifier').notNull(),
+    verifierVersion: smallint('verifier_version').notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId, table.agentId],
+      foreignColumns: [agents.organizationId, agents.id],
+      name: 'agent_credentials_agent_tenant_fk',
+    }).onDelete('restrict'),
+    uniqueIndex('agent_credentials_verifier_unique').on(table.verifier),
+    uniqueIndex('agent_credentials_public_prefix_unique').on(table.publicPrefix),
+    index('agent_credentials_org_agent_state_idx').on(
+      table.organizationId,
+      table.agentId,
+      table.revokedAt,
+      table.expiresAt,
+    ),
+    check('agent_credentials_verifier_length_check', sql`octet_length(${table.verifier}) = 32`),
+    check('agent_credentials_verifier_version_check', sql`${table.verifierVersion} = 1`),
+    check(
+      'agent_credentials_expiration_check',
+      sql`${table.expiresAt} is null or ${table.expiresAt} > ${table.createdAt}`,
+    ),
+    check(
+      'agent_credentials_revocation_check',
+      sql`(${table.revokedAt} is null) = (${table.revokedByUserId} is null)`,
+    ),
   ],
 );
 

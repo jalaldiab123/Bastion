@@ -28,7 +28,7 @@ These instructions apply to the entire repository. More specific nested `AGENTS.
 - The UI is untrusted. Enforce authentication and centralized permission checks server-side for every operation.
 - Define permissions centrally and map `owner`, `admin`, `security_admin`, `operator`, and `viewer` to permissions. Do not scatter role-name comparisons through handlers.
 - Generate agent keys with a cryptographically secure RNG. Use a non-secret key identifier plus a high-entropy secret. Display the raw key once.
-- Persist only a versioned, slow-enough keyed verifier/digest appropriate for high-entropy keys, plus metadata. Keep any pepper in a secret manager. Never log, audit, trace, return, or store raw keys.
+- Persist only a versioned fixed-length verifier/digest appropriate for high-entropy keys, plus safe metadata. Phase 3 uses SHA-256 of the complete generated token under ADR 0011 and has no pepper; changing that algorithm requires a new migration and ADR. Never log, audit, trace, later return, or store raw keys.
 - Check tenant, environment, agent status, key status, expiry, and revocation on every authentication. Revocation must fail closed.
 
 ## Policy engine invariants

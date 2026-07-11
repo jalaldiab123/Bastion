@@ -3,7 +3,6 @@
   "globalDependencies": ["eslint.config.mjs", "tsconfig.base.json"],
   "globalEnv": ["NODE_ENV"],
   "globalPassThroughEnv": [
-    "BASTION_CI",
     "DATABASE_URL",
     "DEV_AUTH_ENABLED",
     "GATEWAY_HOST",
