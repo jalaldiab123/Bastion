@@ -5,6 +5,7 @@ import { DomainError } from '@bastion/shared';
 
 const MAX_FORM_BYTES = 64 * 1_024;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
+const FORM_CONTENT_TYPE_PATTERN = /^application\/x-www-form-urlencoded(?:\s*;\s*charset=utf-8)?$/iu;
 
 export function requestId(request: Request): string {
   const supplied = request.headers.get('x-request-id');
@@ -32,7 +33,7 @@ export async function validatedFormData(
     throw new DomainError('csrf_rejected');
   }
   const contentType = request.headers.get('content-type') ?? '';
-  if (!contentType.startsWith('application/x-www-form-urlencoded')) {
+  if (!FORM_CONTENT_TYPE_PATTERN.test(contentType)) {
     throw new DomainError('invalid_input');
   }
   const contentLengthHeader = request.headers.get('content-length');
@@ -64,10 +65,21 @@ export async function validatedFormData(
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  const parameters = new URLSearchParams(new TextDecoder().decode(bytes));
+  let decoded: string;
+  try {
+    decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new DomainError('invalid_input');
+  }
+  const parameters = new URLSearchParams(decoded);
   const form = new FormData();
   parameters.forEach((value, key) => form.append(key, value));
   return form;
+}
+
+export function singleFormValue(form: FormData, key: string): FormDataEntryValue | null {
+  const values = form.getAll(key);
+  return values.length === 1 ? (values[0] ?? null) : null;
 }
 
 export function safeErrorQuery(error: unknown): string {
@@ -75,6 +87,7 @@ export function safeErrorQuery(error: unknown): string {
     if (error.code === 'conflict') return 'conflict';
     if (error.code === 'csrf_rejected') return 'request_rejected';
     if (error.code === 'development_auth_unavailable') return 'unavailable';
+    if (error.code === 'last_owner') return 'last_owner';
   }
   return 'request_failed';
 }

@@ -48,11 +48,44 @@ export const environmentKeySchema = z
   .max(63)
   .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u);
 
+export const roleSchema = z.enum(MEMBERSHIP_ROLES);
+export const membershipStatusSchema = z.enum(MEMBERSHIP_STATUSES);
+export const environmentTypeSchema = z.enum(ENVIRONMENT_TYPES);
+export const environmentStatusSchema = z.enum(ENVIRONMENT_STATUSES);
+
 export const developmentLoginInputSchema = z.object({ email: normalizedEmailSchema });
 export const createOrganizationInputSchema = z.object({
   name: organizationNameSchema,
   slug: slugSchema,
 });
+export const switchOrganizationInputSchema = z.object({ organizationId: opaqueIdSchema });
+export const updateOrganizationInputSchema = z.object({ name: organizationNameSchema });
+export const addMembershipInputSchema = z.object({
+  role: roleSchema,
+  userId: opaqueIdSchema,
+});
+export const updateMembershipRoleInputSchema = z.object({
+  membershipId: opaqueIdSchema,
+  role: roleSchema,
+});
+export const updateMembershipStatusInputSchema = z.object({
+  membershipId: opaqueIdSchema,
+  status: membershipStatusSchema,
+});
+export const createEnvironmentInputSchema = z.object({
+  key: environmentKeySchema,
+  name: environmentNameSchema,
+  type: environmentTypeSchema,
+});
+export const updateEnvironmentInputSchema = z.object({
+  environmentId: opaqueIdSchema,
+  name: environmentNameSchema,
+});
+export const updateEnvironmentStatusInputSchema = z.object({
+  environmentId: opaqueIdSchema,
+  status: environmentStatusSchema,
+});
+export const activityPageSchema = z.coerce.number().int().min(1).max(100).default(1);
 
 export const DOMAIN_ERROR_CODES = [
   'invalid_input',
@@ -62,6 +95,7 @@ export const DOMAIN_ERROR_CODES = [
   'conflict',
   'development_auth_unavailable',
   'csrf_rejected',
+  'last_owner',
 ] as const;
 export type DomainErrorCode = (typeof DOMAIN_ERROR_CODES)[number];
 

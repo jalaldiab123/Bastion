@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createSafeAuditMetadata } from '../src/index.js';
+import { createAdministrativeAuditMetadata, createSafeAuditMetadata } from '../src/index.js';
 
 describe('Phase 2A audit metadata', () => {
   it('accepts small allowlisted scalar values', () => {
@@ -26,5 +26,43 @@ describe('Phase 2A audit metadata', () => {
     expect(() => createSafeAuditMetadata({ [key]: 'sentinel' })).toThrow(
       'Forbidden audit metadata key',
     );
+  });
+});
+
+describe('administrative event metadata', () => {
+  it('accepts only the event-specific metadata contract', () => {
+    expect(
+      createAdministrativeAuditMetadata('membership.role_changed', {
+        currentRole: 'operator',
+        previousRole: 'viewer',
+      }),
+    ).toEqual({ currentRole: 'operator', previousRole: 'viewer' });
+    expect(() =>
+      createAdministrativeAuditMetadata('membership.role_changed', { unexpected: 'value' }),
+    ).toThrow('Unexpected audit metadata key');
+  });
+
+  it('allows no metadata for organization switching', () => {
+    expect(createAdministrativeAuditMetadata('session.active_organization_changed', {})).toEqual(
+      {},
+    );
+    expect(() =>
+      createAdministrativeAuditMetadata('session.active_organization_changed', {
+        organizationName: 'Hidden',
+      }),
+    ).toThrow('Unexpected audit metadata key');
+  });
+
+  it('does not accept customer-controlled display values for update events', () => {
+    expect(
+      createAdministrativeAuditMetadata('organization.updated', {
+        changedField: 'display_name',
+      }),
+    ).toEqual({ changedField: 'display_name' });
+    expect(() =>
+      createAdministrativeAuditMetadata('organization.updated', {
+        currentName: 'customer-controlled-value',
+      }),
+    ).toThrow('Unexpected audit metadata key');
   });
 });

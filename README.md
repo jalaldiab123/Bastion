@@ -1,16 +1,16 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This branch currently contains the **Phase 2 Checkpoint 2A
-identity and domain foundation**, not a working authorization product.
+audit platform for enterprise AI agents. This branch currently contains the **Phase 2 human tenant
+control foundation through Checkpoint 2B**, not a working authorization product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
-development identities, verifier-backed server sessions, login/logout, atomic organization
-bootstrap with an owner membership and sandbox environment, and a minimal administrative audit-event
-foundation. The identity adapter is for local development only and is rejected by production
-configuration. Bastion does not yet provide enterprise identity, centralized RBAC, tenant
-administration, agent authentication, policies, authorization decisions, approvals, a full audit
-dashboard, SDK behavior, or the invoice demo.
+development identities, verifier-backed server sessions, login/logout, organization bootstrap and
+switching, centralized human RBAC, tenant-scoped member/environment administration, final-owner
+protection, and a minimal administrative activity list. The identity adapter is for local
+development only and is rejected by production configuration. Bastion does not yet provide
+enterprise identity, invitations, agent authentication, policies, authorization decisions,
+approvals, agent activity, a full audit dashboard, SDK behavior, or the invoice demo.
 
 Nothing in this repository should be represented as secure, compliant, certified, immutable, or
 production-ready. Bastion does not execute customer tools or connect to banks/payment processors.
@@ -64,6 +64,11 @@ token is never queried or persisted. New users create their first organization t
 That transaction also creates an active owner membership, a default sandbox environment, sets the
 session's active organization, and records the related administrative audit events.
 
+Authenticated users can switch only among active organizations in which they have active
+memberships. `/app`, `/app/members`, `/app/environments`, and `/app/activity` provide the intentionally
+minimal Checkpoint 2B control plane. The activity page is human administrative activity only; it is
+not agent history.
+
 ## Health endpoints
 
 | Service | Liveness               | Readiness               |
@@ -111,8 +116,10 @@ Local infrastructure runs PostgreSQL `18.4-alpine` only, bound to loopback with 
 Ordinary `infra:down` does not delete data. Redis, BullMQ, Kafka, pgAdmin, and real payment services
 are absent.
 
-`packages/db` retains the Phase 1 `system_migration_probe` table and adds the reviewed Checkpoint 2A
+`packages/db` retains the Phase 1 `system_migration_probe` table and the reviewed Checkpoint 2A
 schema for users, organizations, memberships, environments, sessions, and minimal audit events.
+Migration `0002` adds only the tenant-qualified, case-insensitive environment display-name index
+required by Checkpoint 2B.
 Inspect generated SQL before applying it and never edit an applied migration. Migration `0001` is
 additive and requires no backfill; rollback is a new reviewed migration after backing up any data,
 not an edit to migration history.
@@ -165,7 +172,6 @@ pnpm run ci
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Checkpoint 2B requires separate explicit approval. Do not implement organization switching,
-centralized RBAC, membership/environment administration, last-owner mutation flows, the activity UI,
-agents, keys, policies, authorization decisions, approvals, the full audit dashboard, SDK behavior,
-or the demo agent as incidental follow-up work.
+Checkpoint 2B is the end of the implemented Phase 2 scope. Do not implement agents, keys, policies,
+authorization decisions, approvals, agent activity, the full audit dashboard, SDK behavior, or the
+demo agent as incidental follow-up work.

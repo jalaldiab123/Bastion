@@ -133,6 +133,10 @@ export const environments = pgTable(
   },
   (table) => [
     unique('environments_org_key_unique').on(table.organizationId, table.key),
+    uniqueIndex('environments_org_name_lower_unique').on(
+      table.organizationId,
+      sql`lower(${table.name})`,
+    ),
     unique('environments_org_id_unique').on(table.organizationId, table.id),
     index('environments_org_status_idx').on(table.organizationId, table.status),
     index('environments_org_type_idx').on(table.organizationId, table.type),

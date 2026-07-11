@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { DomainError } from '@bastion/shared';
 
-import { safeErrorQuery, sessionCookieFromRequest, validatedFormData } from '../src/server/http.js';
+import {
+  safeErrorQuery,
+  sessionCookieFromRequest,
+  singleFormValue,
+  validatedFormData,
+} from '../src/server/http.js';
 
 const origin = 'http://127.0.0.1:3000';
 
@@ -38,6 +43,17 @@ describe('control-plane HTTP boundaries', () => {
       code: 'invalid_input',
     } satisfies Partial<DomainError>);
 
+    const contentTypePrefixBypass = new Request(`${origin}/api/auth/logout`, {
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded-malicious',
+        origin,
+      },
+      method: 'POST',
+    });
+    await expect(validatedFormData(contentTypePrefixBypass, origin)).rejects.toMatchObject({
+      code: 'invalid_input',
+    } satisfies Partial<DomainError>);
+
     const oversized = new Request(`${origin}/api/auth/logout`, {
       headers: {
         'content-length': '65537',
@@ -70,6 +86,14 @@ describe('control-plane HTTP boundaries', () => {
       headers: { cookie: `bastion_session=${'x'.repeat(129)}` },
     });
     expect(sessionCookieFromRequest(oversized)).toBeUndefined();
+  });
+
+  it('rejects ambiguous duplicate mutation fields', () => {
+    const form = new FormData();
+    form.append('role', 'viewer');
+    form.append('role', 'owner');
+    expect(singleFormValue(form, 'role')).toBeNull();
+    expect(singleFormValue(form, 'missing')).toBeNull();
   });
 
   it('uses a fixed allowlist for user-facing errors', () => {

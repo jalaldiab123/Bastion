@@ -113,12 +113,13 @@ The planes share packages but not HTTP handlers or authorization assumptions. A 
 
 Verified human identity → session → organization membership → centralized permission → validated command → organization-scoped transaction → state + audit event → redacted response/telemetry.
 
-Checkpoint 2A implements only the prefix needed for organization bootstrap. The opaque session token
+Phase 2 implements the human tenant-control prefix. The opaque session token
 contains a bounded UUID lookup ID and random secret. Verification loads that exact row by ID, hashes
 the supplied token, compares it to the stored verifier with `timingSafeEqual`, then checks expiry,
 revocation, user status, organization status, and active membership. State-changing browser requests
-require an exact configured origin. Centralized permissions and tenant administration begin in
-Checkpoint 2B; the bootstrap route grants no general administration capability.
+require an exact configured origin. Checkpoint 2B adds centralized permissions, active-organization
+switching, tenant-qualified repositories, organization-row locking for mutations, and transactional
+administrative audit events. It does not add any runtime-plane agent capability.
 
 ### Runtime flow
 

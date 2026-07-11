@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify Phase 1 foundation
+    name: Verify Phase 2 tenant foundation
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:

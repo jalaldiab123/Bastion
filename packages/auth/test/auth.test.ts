@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  assignableRoles,
+  canGrantRole,
+  canManageRole,
   clearedSessionCookieOptions,
+  CONTROL_PLANE_PERMISSIONS,
+  hasPermission,
   hashSessionToken,
   isAllowedMutationOrigin,
   issueSessionToken,
@@ -12,6 +17,41 @@ import {
   sessionCookieOptions,
   verifySessionToken,
 } from '../src/index.js';
+
+describe('control-plane permissions', () => {
+  const expected = {
+    owner: CONTROL_PLANE_PERMISSIONS,
+    admin: CONTROL_PLANE_PERMISSIONS,
+    security_admin: [
+      'organization:switch',
+      'organization:view',
+      'members:view',
+      'environments:view',
+      'activity:view',
+    ],
+    operator: ['organization:switch', 'organization:view', 'members:view', 'environments:view'],
+    viewer: ['organization:switch', 'organization:view', 'members:view', 'environments:view'],
+  } as const;
+
+  it.each(['owner', 'admin', 'security_admin', 'operator', 'viewer'] as const)(
+    'evaluates every capability for %s from the central matrix',
+    (role) => {
+      for (const permission of CONTROL_PLANE_PERMISSIONS) {
+        expect(hasPermission(role, permission), permission).toBe(
+          (expected[role] as readonly string[]).includes(permission),
+        );
+      }
+    },
+  );
+
+  it('prevents privilege escalation through role assignment or mutation', () => {
+    expect(canGrantRole('admin', 'owner')).toBe(false);
+    expect(canManageRole('admin', 'owner')).toBe(false);
+    expect(canGrantRole('admin', 'admin')).toBe(true);
+    expect(canManageRole('admin', 'admin')).toBe(true);
+    expect(assignableRoles('security_admin')).toEqual(['security_admin', 'operator', 'viewer']);
+  });
+});
 
 describe('Phase 2A session primitives', () => {
   it('issues an opaque bounded token and verifies only its digest', () => {

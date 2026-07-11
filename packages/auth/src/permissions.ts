@@ -1,0 +1,75 @@
+import { DomainError, MEMBERSHIP_ROLES, type Role } from '@bastion/shared';
+
+export const CONTROL_PLANE_PERMISSIONS = [
+  'organization:switch',
+  'organization:view',
+  'organization:update',
+  'members:view',
+  'members:add',
+  'members:change_role',
+  'members:change_status',
+  'environments:view',
+  'environments:create',
+  'environments:update',
+  'environments:change_status',
+  'activity:view',
+] as const;
+
+export type ControlPlanePermission = (typeof CONTROL_PLANE_PERMISSIONS)[number];
+
+const BASIC_READ_PERMISSIONS = [
+  'organization:switch',
+  'organization:view',
+  'members:view',
+  'environments:view',
+] as const satisfies readonly ControlPlanePermission[];
+
+export const ROLE_PERMISSIONS = Object.freeze({
+  owner: CONTROL_PLANE_PERMISSIONS,
+  admin: [
+    ...BASIC_READ_PERMISSIONS,
+    'organization:update',
+    'members:add',
+    'members:change_role',
+    'members:change_status',
+    'environments:create',
+    'environments:update',
+    'environments:change_status',
+    'activity:view',
+  ],
+  security_admin: [...BASIC_READ_PERMISSIONS, 'activity:view'],
+  operator: BASIC_READ_PERMISSIONS,
+  viewer: BASIC_READ_PERMISSIONS,
+} satisfies Readonly<Record<Role, readonly ControlPlanePermission[]>>);
+
+const ROLE_AUTHORITY = Object.freeze({
+  owner: 5,
+  admin: 4,
+  security_admin: 3,
+  operator: 2,
+  viewer: 1,
+} satisfies Readonly<Record<Role, number>>);
+
+export function isRole(value: string): value is Role {
+  return (MEMBERSHIP_ROLES as readonly string[]).includes(value);
+}
+
+export function hasPermission(role: Role, permission: ControlPlanePermission): boolean {
+  return (ROLE_PERMISSIONS[role] as readonly ControlPlanePermission[]).includes(permission);
+}
+
+export function requirePermission(role: Role, permission: ControlPlanePermission): void {
+  if (!hasPermission(role, permission)) throw new DomainError('forbidden');
+}
+
+export function canManageRole(actorRole: Role, targetRole: Role): boolean {
+  return ROLE_AUTHORITY[actorRole] >= ROLE_AUTHORITY[targetRole];
+}
+
+export function canGrantRole(actorRole: Role, proposedRole: Role): boolean {
+  return ROLE_AUTHORITY[actorRole] >= ROLE_AUTHORITY[proposedRole];
+}
+
+export function assignableRoles(actorRole: Role): readonly Role[] {
+  return MEMBERSHIP_ROLES.filter((role) => canGrantRole(actorRole, role));
+}

@@ -12,6 +12,7 @@ import {
   createDatabase,
   createDevelopmentSession,
   createOrganization,
+  DEVELOPMENT_USERS,
   disableUser,
   environments,
   findDevelopmentIdentity,
@@ -82,7 +83,12 @@ describe.sequential('Checkpoint 2A PostgreSQL foundation', () => {
     const [result] = await database.db
       .select({ count: count() })
       .from(users)
-      .where(eq(users.identityProvider, 'development'));
+      .where(
+        inArray(
+          users.id,
+          DEVELOPMENT_USERS.map((user) => user.id),
+        ),
+      );
     expect(result?.count).toBe(5);
 
     await database.db

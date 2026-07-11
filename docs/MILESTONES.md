@@ -131,10 +131,9 @@ Milestone 5 can begin after shared validation/types are established in Milestone
 
 ## Current gate
 
-Milestone 3 is split into two review checkpoints. Checkpoint 2A implements only human identity and
-domain foundations: synthetic development identity, secure server sessions, organization bootstrap,
-creator owner membership, a sandbox environment, minimal administrative audit events, migration,
-seed, and related tests. Checkpoint 2B remains gated behind explicit approval and will add active
-organization switching, centralized RBAC, membership/environment administration, owner-invariant
-concurrency controls, adversarial tenant tests, control-plane pages, and the minimal administrative
-activity list. No Phase 3 agent/API-key work is authorized by either checkpoint.
+Milestone 3 is implemented through both Phase 2 review checkpoints. Checkpoint 2A provides synthetic
+development identity, secure server sessions, atomic organization bootstrap, creator ownership, a
+sandbox environment, and the audit foundation. Checkpoint 2B adds active organization switching,
+centralized RBAC, membership/environment administration, owner-invariant concurrency controls,
+adversarial tenant tests, minimal control-plane pages, and the bounded Administrative Activity list.
+Phase 3 agent/API-key work remains unimplemented and requires a separate task and review gate.
