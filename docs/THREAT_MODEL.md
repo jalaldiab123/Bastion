@@ -14,7 +14,7 @@ Assets include agent API-key material/verifiers; human sessions and membership/p
 ## Assumptions and trust model
 
 - TLS terminates at a trusted managed edge or service endpoint with authenticated internal hops.
-- Human identity comes from a selected standards-based provider, but membership and authorization remain Bastion responsibilities.
+- Production human identity will come from a selected standards-based provider. Checkpoint 2A's synthetic identity adapter is local-only, must be explicitly enabled, and is rejected by production configuration; membership and authorization remain Bastion responsibilities.
 - PostgreSQL and the secret manager are trusted infrastructure with least-privilege access; compromise of either remains a major residual risk.
 - External agents and tools may be buggy or malicious. Bastion cannot force them to honor a deny or prevent a modified/duplicate external side effect.
 - The browser, client-provided IDs/roles, action payload, headers, and telemetry consumers are untrusted for authorization.

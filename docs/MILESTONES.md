@@ -131,7 +131,10 @@ Milestone 5 can begin after shared validation/types are established in Milestone
 
 ## Current gate
 
-Milestone 2 / Phase 1 is the current authorized implementation scope. The monorepo foundation exists,
-but local Docker/PostgreSQL validation must be recorded before calling this milestone fully validated.
-Do not begin Milestone 3 without a separate instruction and review of Phase 1 results and unresolved
-identity/session decisions.
+Milestone 3 is split into two review checkpoints. Checkpoint 2A implements only human identity and
+domain foundations: synthetic development identity, secure server sessions, organization bootstrap,
+creator owner membership, a sandbox environment, minimal administrative audit events, migration,
+seed, and related tests. Checkpoint 2B remains gated behind explicit approval and will add active
+organization switching, centralized RBAC, membership/environment administration, owner-invariant
+concurrency controls, adversarial tenant tests, control-plane pages, and the minimal administrative
+activity list. No Phase 3 agent/API-key work is authorized by either checkpoint.

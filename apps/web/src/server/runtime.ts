@@ -1,10 +1,12 @@
 import { parseDatabaseConfig, parseWebConfig, type WebConfig } from '@bastion/config';
 import { createDatabase, type DatabaseRuntime } from '@bastion/db';
 import { createLogger } from '@bastion/observability';
+import type { Logger } from '@bastion/observability';
 
 type WebRuntime = Readonly<{
   config: WebConfig;
   database: DatabaseRuntime;
+  logger: Logger;
 }>;
 
 let runtime: WebRuntime | undefined;
@@ -23,6 +25,6 @@ export function getWebRuntime(): WebRuntime {
   });
   logger.info('web runtime configuration validated');
 
-  runtime = Object.freeze({ config, database });
+  runtime = Object.freeze({ config, database, logger });
   return runtime;
 }

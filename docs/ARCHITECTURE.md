@@ -15,7 +15,7 @@ This separation isolates human administrative traffic from latency-sensitive age
 - **Bastion control plane** owns human-facing administrative and review workflows.
 - **Bastion runtime plane** owns agent authentication, input validation, idempotency, policy evaluation orchestration, and decision/status APIs.
 - **PostgreSQL** stores tenant/configuration state, immutable policy versions, authorization/approval state, idempotency records, and audit events.
-- **Identity provider (TBD)** authenticates humans. Bastion maps the verified identity to organization memberships and permissions.
+- **Identity provider (production TBD)** authenticates humans. Checkpoint 2A uses an explicitly development-only adapter over synthetic local users; Bastion maps verified identities to server sessions and organization memberships.
 - **Operational telemetry backend (TBD)** receives redacted logs, metrics, and traces; it is not an authorization source.
 
 ```mermaid
@@ -113,6 +113,13 @@ The planes share packages but not HTTP handlers or authorization assumptions. A 
 
 Verified human identity → session → organization membership → centralized permission → validated command → organization-scoped transaction → state + audit event → redacted response/telemetry.
 
+Checkpoint 2A implements only the prefix needed for organization bootstrap. The opaque session token
+contains a bounded UUID lookup ID and random secret. Verification loads that exact row by ID, hashes
+the supplied token, compares it to the stored verifier with `timingSafeEqual`, then checks expiry,
+revocation, user status, organization status, and active membership. State-changing browser requests
+require an exact configured origin. Centralized permissions and tenant administration begin in
+Checkpoint 2B; the bootstrap route grants no general administration capability.
+
 ### Runtime flow
 
 Agent key → verifier/status checks → validated and bounded proposal → canonical digest/idempotency → scoped policy versions → pure evaluation → transactional decision/approval/audit persistence → three-state response.
@@ -130,6 +137,7 @@ No migrations are created in Phase 0. All tenant-owned tables include `organizat
 | Entity                     | Purpose and important fields                                                                                                                                              | Relationships / constraints                                                                                                                               |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `users`                    | Human identity (`id`, IdP subject/provider, display metadata, status, timestamps)                                                                                         | Identity unique by issuer + subject; no global role                                                                                                       |
+| `user_sessions`            | Opaque human-session lookup ID, token verifier/version, user, active organization, expiry/revocation/last-use timestamps                                                  | Raw token absent; active organization must correspond to the same user's membership; user status is rechecked on every request                            |
 | `organizations`            | Tenant root (`id`, name/slug, status, timestamps)                                                                                                                         | Owns all tenant resources                                                                                                                                 |
 | `organization_memberships` | Human membership and role (`organization_id`, `user_id`, role, status)                                                                                                    | Unique org + user; references both; changes audited                                                                                                       |
 | `environments`             | Isolation/scope such as sandbox (`id`, `organization_id`, name, kind, status)                                                                                             | Unique org + name; agents/policies/requests reference tenant-consistent environment                                                                       |
@@ -182,7 +190,7 @@ No arbitrary tool execution, real payment processing, arbitrary customer code, r
 
 ## Architecture uncertainties
 
-- Human IdP/session approach and enterprise federation requirements.
+- Production human IdP and enterprise federation requirements; the development adapter is not a production choice.
 - Hosting cloud/region, data residency, retention, recovery, and service-level objectives.
 - Approval self-review and policy-change invalidation rules.
 - Public API money and canonical JSON format; response authenticity requirements.

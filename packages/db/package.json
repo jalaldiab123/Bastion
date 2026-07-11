@@ -14,12 +14,16 @@
     "db:check": "node dist/check-cli.js",
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config drizzle.config.ts",
+    "db:seed:development": "node dist/seed-development-cli.js",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@bastion/audit": "workspace:*",
     "@bastion/config": "workspace:*",
+    "@bastion/auth": "workspace:*",
+    "@bastion/shared": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "pg": "^8.22.0"
   },

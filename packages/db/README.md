@@ -1,7 +1,8 @@
 # Database foundation
 
-This package contains PostgreSQL/Drizzle connectivity and migration infrastructure only. It does
-not contain Bastion domain entities.
+This package contains PostgreSQL/Drizzle connectivity, migration infrastructure, and the Phase 2A
+human identity/domain persistence boundary. It does not contain agent, policy, decision, approval,
+idempotency, or runtime audit-domain entities.
 
 The `system_migration_probe` table exists solely to validate generated migrations in Phase 1. Once
 applied, its migration must not be edited; future changes require a new reviewed migration.
@@ -13,8 +14,17 @@ From the repository root:
 ```bash
 pnpm db:generate  # generate reviewed SQL from src/schema.ts
 pnpm db:migrate   # apply committed migrations
+pnpm db:seed:development # seed five synthetic local identities idempotently
 pnpm db:check     # run a safe SELECT 1 connectivity probe
 ```
 
-Never run these commands against an unknown or production database. Phase 1 local values are
-synthetic and live in the ignored `.env` file copied from `.env.example`.
+Migration `0001` adds users, organizations, memberships, environments, verifier-only sessions, and
+minimal administrative audit events. It is additive and has no data backfill. Its foreign keys use
+restrictive behavior rather than cascades. Rollback requires a separately reviewed forward migration
+and a backup because dropping these tables loses identity/administrative history; never rewrite the
+applied SQL.
+
+The development seed refuses non-loopback databases unless explicitly running in CI and requires
+development authentication to be enabled. Rerunning it updates synthetic display data but never
+reactivates a disabled user. Never run these commands against an unknown or production database.
+Local values are synthetic and live in the ignored `.env` copied from `.env.example`.

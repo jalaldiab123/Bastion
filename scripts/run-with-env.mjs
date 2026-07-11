@@ -6,6 +6,7 @@ const allowedScripts = new Set([
   'db:check:workspace',
   'db:generate:workspace',
   'db:migrate:workspace',
+  'db:seed:development:workspace',
   'dev:workspace',
   'test:integration:workspace',
 ]);

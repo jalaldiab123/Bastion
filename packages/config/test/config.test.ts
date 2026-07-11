@@ -9,11 +9,13 @@ import {
 
 const validEnvironment: NodeJS.ProcessEnv = {
   DATABASE_URL: 'postgresql://local_user:local_password@127.0.0.1:5432/bastion_dev',
+  DEV_AUTH_ENABLED: 'true',
   GATEWAY_HOST: '127.0.0.1',
   GATEWAY_PORT: '3001',
   LOG_LEVEL: 'info',
   NODE_ENV: 'development',
   PORT: '3000',
+  WEB_ORIGIN: 'http://127.0.0.1:3000',
 };
 
 describe('configuration parsing', () => {
@@ -21,7 +23,13 @@ describe('configuration parsing', () => {
     const web = parseWebConfig(validEnvironment);
     const gateway = parseGatewayConfig(validEnvironment);
 
-    expect(web).toEqual({ environment: 'development', logLevel: 'info', port: 3000 });
+    expect(web).toEqual({
+      developmentAuthEnabled: true,
+      environment: 'development',
+      logLevel: 'info',
+      origin: 'http://127.0.0.1:3000',
+      port: 3000,
+    });
     expect(gateway).toEqual({
       environment: 'development',
       host: '127.0.0.1',
@@ -69,5 +77,27 @@ describe('configuration parsing', () => {
       expect(String(error)).not.toContain(secretUrl);
       expect(String(error)).not.toContain('secret-password');
     }
+  });
+
+  it('fails closed when development authentication is enabled in production', () => {
+    expect(() =>
+      parseWebConfig({
+        ...validEnvironment,
+        DEV_AUTH_ENABLED: 'true',
+        NODE_ENV: 'production',
+        WEB_ORIGIN: 'https://bastion.example',
+      }),
+    ).toThrow(ConfigurationError);
+  });
+
+  it('requires HTTPS web origin in production', () => {
+    expect(() =>
+      parseWebConfig({
+        ...validEnvironment,
+        DEV_AUTH_ENABLED: 'false',
+        NODE_ENV: 'production',
+        WEB_ORIGIN: 'http://bastion.example',
+      }),
+    ).toThrow(ConfigurationError);
   });
 });

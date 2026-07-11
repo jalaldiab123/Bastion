@@ -10,7 +10,7 @@
   "scripts": {
     "build": "node scripts/run-with-env.mjs build:workspace",
     "build:workspace": "turbo run build",
-    "build:packages": "turbo run build --filter=@bastion/config --filter=@bastion/observability --filter=@bastion/db",
+    "build:packages": "turbo run build --filter=@bastion/config --filter=@bastion/shared --filter=@bastion/auth --filter=@bastion/audit --filter=@bastion/observability --filter=@bastion/db",
     "ci": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build",
     "db:check": "node scripts/run-with-env.mjs db:check:workspace",
     "db:check:workspace": "pnpm build:packages && pnpm --filter @bastion/db db:check",
@@ -18,6 +18,8 @@
     "db:generate:workspace": "pnpm build:packages && pnpm --filter @bastion/db db:generate",
     "db:migrate": "node scripts/run-with-env.mjs db:migrate:workspace",
     "db:migrate:workspace": "pnpm build:packages && pnpm --filter @bastion/db db:migrate",
+    "db:seed:development": "node scripts/run-with-env.mjs db:seed:development:workspace",
+    "db:seed:development:workspace": "pnpm build:packages && pnpm --filter @bastion/db db:seed:development",
     "dev": "node scripts/run-with-env.mjs dev:workspace",
     "dev:workspace": "pnpm build:packages && turbo run dev",
     "format": "prettier --write .",

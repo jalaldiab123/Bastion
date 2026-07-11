@@ -46,4 +46,6 @@ export function createDatabase(
   });
 }
 
-export { systemMigrationProbe } from './schema.js';
+export * from './domain.js';
+export * from './schema.js';
+export * from './seed-development.js';

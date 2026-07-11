@@ -3,6 +3,7 @@ import { z } from 'zod';
 const nodeEnvironmentSchema = z.enum(['development', 'test', 'production']);
 const logLevelSchema = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
 const portSchema = z.coerce.number().int().min(1).max(65_535);
+const booleanEnvironmentSchema = z.enum(['true', 'false']).transform((value) => value === 'true');
 
 const baseSchema = z.object({
   LOG_LEVEL: logLevelSchema,
@@ -10,7 +11,9 @@ const baseSchema = z.object({
 });
 
 const webSchema = baseSchema.extend({
+  DEV_AUTH_ENABLED: booleanEnvironmentSchema,
   PORT: portSchema,
+  WEB_ORIGIN: z.url(),
 });
 
 const gatewaySchema = baseSchema.extend({
@@ -39,7 +42,8 @@ export type BaseConfig = Readonly<{
   logLevel: LogLevel;
 }>;
 
-export type WebConfig = BaseConfig & Readonly<{ port: number }>;
+export type WebConfig = BaseConfig &
+  Readonly<{ developmentAuthEnabled: boolean; origin: string; port: number }>;
 export type GatewayConfig = BaseConfig & Readonly<{ host: string; port: number }>;
 export type DatabaseConfig = Readonly<{ databaseUrl: string }>;
 
@@ -70,9 +74,17 @@ export function parseBaseConfig(environment: NodeJS.ProcessEnv): BaseConfig {
 
 export function parseWebConfig(environment: NodeJS.ProcessEnv): WebConfig {
   const values = parseWithSchema(webSchema, environment);
+  if (values.NODE_ENV === 'production' && values.DEV_AUTH_ENABLED) {
+    throw new ConfigurationError(['DEV_AUTH_ENABLED']);
+  }
+  if (values.NODE_ENV === 'production' && new URL(values.WEB_ORIGIN).protocol !== 'https:') {
+    throw new ConfigurationError(['WEB_ORIGIN']);
+  }
   return Object.freeze({
+    developmentAuthEnabled: values.DEV_AUTH_ENABLED,
     environment: values.NODE_ENV,
     logLevel: values.LOG_LEVEL,
+    origin: new URL(values.WEB_ORIGIN).origin,
     port: values.PORT,
   });
 }
