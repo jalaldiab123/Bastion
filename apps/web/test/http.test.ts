@@ -26,6 +26,26 @@ describe('control-plane HTTP boundaries', () => {
     expect(form.get('identity')).toBe('owner@bastion.local');
   });
 
+  it('supports an explicit bounded policy-editor limit without weakening the default', async () => {
+    const body = new URLSearchParams({ document: 'x'.repeat(70_000) });
+    const accepted = new Request(`${origin}/api/control-plane/policy-versions/update`, {
+      body,
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin },
+      method: 'POST',
+    });
+    await expect(validatedFormData(accepted, origin, 128 * 1_024)).resolves.toBeInstanceOf(
+      FormData,
+    );
+    const rejected = new Request(`${origin}/api/control-plane/policy-versions/update`, {
+      body,
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin },
+      method: 'POST',
+    });
+    await expect(validatedFormData(rejected, origin)).rejects.toMatchObject({
+      code: 'invalid_input',
+    } satisfies Partial<DomainError>);
+  });
+
   it('rejects cross-origin, unsupported, and oversized requests', async () => {
     const crossOrigin = new Request(`${origin}/api/auth/logout`, {
       headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://evil.test' },
@@ -98,6 +118,7 @@ describe('control-plane HTTP boundaries', () => {
 
   it('uses a fixed allowlist for user-facing errors', () => {
     expect(safeErrorQuery(new DomainError('csrf_rejected'))).toBe('request_rejected');
+    expect(safeErrorQuery(new DomainError('stale_revision'))).toBe('stale_revision');
     expect(safeErrorQuery(new Error('database password leaked'))).toBe('request_failed');
   });
 });

@@ -32,6 +32,14 @@ describe('control-plane permissions', () => {
       'agents:disable',
       'agent_credentials:view',
       'agent_credentials:revoke',
+      'policies:view',
+      'policy_versions:view',
+      'policies:create',
+      'policies:update',
+      'policy_drafts:manage',
+      'policy_versions:manage',
+      'policies:change_status',
+      'policies:simulate',
     ],
     operator: [
       'organization:switch',
@@ -39,6 +47,9 @@ describe('control-plane permissions', () => {
       'members:view',
       'environments:view',
       'agents:view',
+      'policies:view',
+      'policy_versions:view',
+      'policies:simulate',
     ],
     viewer: [
       'organization:switch',
@@ -46,6 +57,8 @@ describe('control-plane permissions', () => {
       'members:view',
       'environments:view',
       'agents:view',
+      'policies:view',
+      'policy_versions:view',
     ],
   } as const;
 

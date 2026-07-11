@@ -2,15 +2,17 @@
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
 audit platform for enterprise AI agents. This branch contains the **Phase 3 agent identity and
-credential foundation**, not a working authorization product.
+credential foundation plus the Phase 4 deterministic policy foundation**, not a working
+authorization product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
 development identities, verifier-backed server sessions, login/logout, organization bootstrap and
 switching, centralized human RBAC, tenant-scoped member/environment administration, final-owner
 protection, environment-bound agent registration, one-time agent credential issuance, gateway
-authentication/revocation, and a minimal administrative activity list. The human identity adapter
+authentication/revocation, a pure deterministic policy engine, versioned publishing,
+side-effect-free human simulation, and a minimal administrative activity list. The human identity adapter
 is for local development only and is rejected by production configuration. Bastion does not yet
-provide enterprise identity, invitations, policies, authorization decisions, approvals, agent
+provide enterprise identity, invitations, runtime authorization decisions, approvals, agent
 activity, a full audit dashboard, SDK behavior, or the invoice demo.
 
 Nothing in this repository should be represented as secure, compliant, certified, immutable, or
@@ -76,6 +78,12 @@ response, and are never retrievable later. The runtime proof endpoint is
 `GET http://127.0.0.1:3001/v1/agent/whoami`; it authenticates the bearer credential and returns safe
 trusted identity metadata only. It does not authorize or execute any action.
 
+`/app/policies` provides organization/environment-scoped policy administration. Creation starts a
+validated draft; publishing creates an immutable active version; earlier published versions can be
+reactivated and policies can be archived without deletion. `/app/policies/simulator` evaluates
+active versions without persisting a runtime decision or approval. Language syntax and limits are
+documented in `docs/POLICY_LANGUAGE.md`.
+
 ## Health endpoints
 
 | Service | Liveness               | Readiness               |
@@ -127,6 +135,8 @@ are absent.
 schema for users, organizations, memberships, environments, sessions, and minimal audit events.
 Migration `0002` adds only the tenant-qualified, case-insensitive environment display-name index
 required by Checkpoint 2B.
+Migration `0003` adds the Phase 3 agent and credential tables. Migration `0004` adds only policy and
+policy-version persistence, constraints, indexes, and tenant-qualified relationships.
 Inspect generated SQL before applying it and never edit an applied migration. Migration `0001` is
 additive and requires no backfill; rollback is a new reviewed migration after backing up any data,
 not an edit to migration history.
@@ -178,9 +188,10 @@ pnpm run ci
 - [Policy language](docs/POLICY_LANGUAGE.md)
 - [Milestones](docs/MILESTONES.md)
 - [Phase 3 agent identity](docs/PHASE_3_AGENT_IDENTITY.md)
+- [Phase 4 policy engine](docs/PHASE_4_POLICY_ENGINE.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 3 ends at agent identity and credential authentication. Do not implement policies,
-authorization decisions, approvals, agent action history, execution telemetry, the full audit
+Phase 4 ends at policy administration and human simulation. Do not implement runtime authorization
+requests or decisions, approvals, agent action history, execution telemetry, the full audit
 dashboard, SDK behavior, or the demo agent as incidental follow-up work.

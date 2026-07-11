@@ -66,6 +66,18 @@ function activityDetails(
   ) {
     return `Credential prefix: ${metadata.publicPrefix}`;
   }
+  if (
+    (eventType === 'policy.draft_created' ||
+      eventType === 'policy.draft_updated' ||
+      eventType === 'policy.version_published') &&
+    typeof metadata.versionNumber === 'number' &&
+    typeof metadata.draftRevision === 'number'
+  ) {
+    return `Version ${metadata.versionNumber}, revision ${metadata.draftRevision}`;
+  }
+  if (eventType === 'policy.version_activated' && typeof metadata.newVersionNumber === 'number') {
+    return `Activated version ${metadata.newVersionNumber}`;
+  }
   return undefined;
 }
 

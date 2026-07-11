@@ -28,10 +28,22 @@ export const PHASE_3_EVENT_TYPES = [
   'agent.credential_revoked',
 ] as const;
 
+export const PHASE_4_EVENT_TYPES = [
+  'policy.created',
+  'policy.updated',
+  'policy.draft_created',
+  'policy.draft_updated',
+  'policy.version_published',
+  'policy.version_activated',
+  'policy.archived',
+  'policy.reactivated',
+] as const;
+
 export const ADMINISTRATIVE_EVENT_TYPES = [
   ...PHASE_2A_EVENT_TYPES,
   ...CHECKPOINT_2B_EVENT_TYPES,
   ...PHASE_3_EVENT_TYPES,
+  ...PHASE_4_EVENT_TYPES,
 ] as const;
 export type AdministrativeAuditEventType = (typeof ADMINISTRATIVE_EVENT_TYPES)[number];
 export type Phase2AAuditEventType = (typeof PHASE_2A_EVENT_TYPES)[number];
@@ -74,6 +86,14 @@ const EVENT_METADATA_KEYS = Object.freeze({
   'agent.reactivated': ['previousStatus'],
   'agent.credential_issued': ['agentId', 'expiresAt', 'publicPrefix'],
   'agent.credential_revoked': ['agentId', 'publicPrefix'],
+  'policy.created': ['environmentId', 'policyKey', 'versionNumber', 'draftRevision'],
+  'policy.updated': ['descriptionChanged', 'displayNameChanged'],
+  'policy.draft_created': ['versionNumber', 'draftRevision'],
+  'policy.draft_updated': ['versionNumber', 'draftRevision'],
+  'policy.version_published': ['versionNumber', 'draftRevision'],
+  'policy.version_activated': ['previousVersionNumber', 'newVersionNumber'],
+  'policy.archived': ['previousStatus'],
+  'policy.reactivated': ['previousStatus'],
 } satisfies Readonly<Record<AdministrativeAuditEventType, readonly string[]>>);
 
 export function createAdministrativeAuditMetadata(
@@ -109,6 +129,14 @@ export const ADMINISTRATIVE_EVENT_LABELS = Object.freeze({
   'agent.reactivated': 'Agent reactivated',
   'agent.credential_issued': 'Agent credential issued',
   'agent.credential_revoked': 'Agent credential revoked',
+  'policy.created': 'Policy created',
+  'policy.updated': 'Policy metadata updated',
+  'policy.draft_created': 'Policy draft created',
+  'policy.draft_updated': 'Policy draft updated',
+  'policy.version_published': 'Policy version published',
+  'policy.version_activated': 'Policy version activated',
+  'policy.archived': 'Policy archived',
+  'policy.reactivated': 'Policy reactivated',
 } satisfies Readonly<Record<AdministrativeAuditEventType, string>>);
 
 export function isAdministrativeEventType(value: string): value is AdministrativeAuditEventType {

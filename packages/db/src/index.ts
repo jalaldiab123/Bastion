@@ -54,5 +54,6 @@ export * from './activity.js';
 export * from './environments.js';
 export * from './members.js';
 export * from './organization-admin.js';
+export * from './policies.js';
 export * from './schema.js';
 export * from './seed-development.js';

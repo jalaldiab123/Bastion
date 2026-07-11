@@ -1,146 +1,79 @@
 # Policy Language
 
-**Status:** MVP design specification; implementation pending  
-**Design goal:** A deterministic, deliberately limited declarative language
+**Status:** Phase 4 language version 1
 
-## Invariants
+## Security invariants
 
-- The evaluator is a pure function of validated request context, validated policy versions, and an explicit engine/language version.
-- It performs no database, network, filesystem, clock, randomness, environment, or global-state access.
-- It never evaluates JavaScript, SQL, regular expressions, templates, shell commands, user-defined functions, or other executable customer content.
-- It never silently coerces types. Invalid definitions or request values are rejected before evaluation and authorization fails closed.
-- Applicable matched effects resolve as `deny` > `require_approval` > `allow`; no match is default `deny`.
+- The engine is pure: no database, network, filesystem, clock, randomness, environment, or global state.
+- Customer documents are declarative JSON. JavaScript, SQL, regular expressions, templates, functions, and executable extensions are forbidden.
+- Invalid documents and invalid evaluation inputs fail closed. There is no type coercion.
+- Matched effects resolve `deny` > `approval_required` > `allow`; no match is default deny.
+- Organization and environment scope are trusted inputs supplied by the server, never policy authority supplied by a browser or agent.
 
-## Conceptual model
-
-A policy has stable administrative identity and immutable versions. The data layer filters enabled versions by exact tenant and target applicability. The pure engine receives only validated candidates and independently evaluates their target/conditions defensively.
-
-Conceptual policy version:
+## Version 1 document
 
 ```json
 {
-  "language_version": "1",
-  "effect": "deny",
-  "target": {
-    "environment_id": "env_sandbox",
-    "agent_id": "agent_invoice_demo",
-    "tool": "invoice_payment.simulate",
-    "action": "create"
-  },
-  "conditions": {
-    "all": [
-      { "field": "action.currency", "operator": "eq", "value": "USD" },
-      { "field": "action.amount_minor", "operator": "gte", "value": 1000000 }
-    ]
-  }
+  "schemaVersion": 1,
+  "rules": [
+    {
+      "key": "high-value-payment",
+      "description": "Synthetic example only",
+      "effect": "approval_required",
+      "reasonCode": "HIGH_VALUE_PAYMENT",
+      "match": {
+        "tools": ["invoice_payment"],
+        "actions": ["create"],
+        "agentIds": ["00000000-0000-4000-8000-000000000001"],
+        "resourceTypes": ["invoice"]
+      },
+      "conditions": [
+        { "path": "attributes.currency", "operator": "eq", "value": "USD" },
+        { "path": "attributes.amount", "operator": "gte", "value": 1000 }
+      ]
+    }
+  ]
 }
 ```
 
-IDs above are illustrative. Administrators do not supply an organization target in the expression as authority; the trusted organization scope is assigned and enforced by the server.
+Rules match an exact tool and action, optional exact resource type, optional exact agent ID, and all conditions. An empty condition list deliberately means the bounded target match is sufficient. Arrays preserve author order for their meaning and canonical representation; result evidence is sorted independently by stable ASCII fields.
 
-## Effects
+## Effects and operators
 
-- `allow`: action may proceed only if no matched higher-precedence policy exists.
-- `deny`: terminal automatic denial and highest precedence.
-- `require_approval`: return wire decision `approval_required` and create/bind a review request unless a deny also matched.
+Effects are `allow`, `approval_required`, and `deny`. `approval_required` is only a simulation result in Phase 4; no approval record or workflow is created.
 
-Effect names intentionally differ at the engine (`require_approval`) and API result (`approval_required`); adapters must map explicitly and exhaustively.
+| Operator                 | Semantics                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------- |
+| `eq`, `neq`              | Strict same-type scalar equality/inequality; missing never matches.                             |
+| `in`, `not_in`           | Strict membership/non-membership in a non-empty homogeneous scalar list; missing never matches. |
+| `lt`, `lte`, `gt`, `gte` | Finite numeric comparison only.                                                                 |
+| `exists`, `not_exists`   | Tests own-property presence; no value operand.                                                  |
 
-## Targets and applicability
+Strings, booleans, finite safe numbers, and `null` are scalars. There is no Unicode normalization, locale comparison, date parsing, currency conversion, truthiness, or implicit numeric conversion. Paths start with `attributes.` and contain only bounded identifier segments. Prototype-sensitive segments, array indices, getters, and inherited properties are inaccessible.
 
-An enabled policy version is applicable only when all configured targets exactly match the trusted request context:
+The previously planned string operators `contains`, `starts_with`, and `ends_with` are not in language v1. Adding them requires a new reviewed language version rather than silently changing v1.
 
-- `organization_id` (always server-owned and required outside the expression);
-- `environment_id`;
-- `agent_id`;
-- `tool` (case-sensitive normalized identifier);
-- `action` (case-sensitive normalized identifier).
+## Bounds
 
-The first MVP should require all four explicit target fields rather than introduce wildcards prematurely. Broader scopes, if later needed, require explicit typed semantics and conflict analysis. Unknown/unauthorized target values never match and therefore default deny.
+- document: 32 KiB canonical and submitted JSON;
+- active policy versions per simulation: 32;
+- rules per document: 32;
+- conditions per rule: 16;
+- target/comparison list entries: 32;
+- simulation attributes: 16 KiB, depth 8, 128 properties, arrays of 32 scalar entries;
+- path: 128 characters and at most 8 segments after `attributes`;
+- strings: 256 characters; identifiers and reason codes: 64 characters.
 
-## Conditions
+Duplicate JSON keys, duplicate rule keys, duplicate list values, dangerous property names, unknown fields, mixed comparison arrays, non-finite/unsafe numbers, and oversized/deep inputs are rejected.
 
-Version 1 supports `all` groups only: every condition in the non-empty list must match. This deliberately avoids undocumented boolean nesting. A future `any`/`not` design would require language-version change, complexity bounds, tests, and an ADR.
+## Canonicalization and evidence
 
-Fields are selected by a validated dotted path from an allowlist/schema (for example `action.vendor_id`). Paths cannot address prototypes, methods, array indices, dynamic keys, or arbitrary object traversal. Maximum policy count, condition count, path length, string length, and collection length will be defined at implementation.
+Validated objects are serialized with recursively ASCII-sorted object keys and preserved array order, then hashed with SHA-256. SHA-256 is used for integrity of public policy content, not password hashing. Published versions store the normalized document and 32-byte digest and are immutable through all services.
 
-## Types
+Evaluation returns the effect, stable reason code, schema/engine versions, default-deny flag, and bounded matched rule references. It never returns arbitrary action attributes or policy descriptions. Candidate ordering cannot change the result or evidence order.
 
-Supported comparable values are JSON strings, booleans, finite safe integers, and arrays of homogeneous scalar values where an operator permits them. `null`, objects as comparison values, mixed arrays, floating-point money, NaN, infinities, and implicit date/currency conversion are not supported.
+## Persistence and simulation boundary
 
-Money should be represented in integer minor units together with an explicit ISO 4217 currency after API design confirmation. Demo USD thresholds then become 100,000 and 1,000,000 minor units. Dates are normalized ISO `YYYY-MM-DD` strings and only equality/membership/string operations apply in v1; chronological comparison is not inferred from strings.
+Policies are organization/environment owned and have stable keys. Creation makes draft version 1. Draft saves validate, canonicalize, hash, and increment an optimistic revision. Publishing makes the draft immutable and activates it atomically. Later drafts copy the active version; a prior published version may be reactivated. Archiving excludes a policy from simulation without deleting history.
 
-Missing is distinct from `null` and from an empty value. Because request schemas should reject unsupported `null`, `exists` primarily tests optional-field presence.
-
-## Operators
-
-| Operator      | Left operand                       | Right operand                    | Exact semantics                                                                                     |
-| ------------- | ---------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `eq`          | scalar                             | same-type scalar                 | strict value equality                                                                               |
-| `neq`         | scalar                             | same-type scalar                 | strict inequality; a missing field does **not** match                                               |
-| `in`          | scalar                             | non-empty same-type scalar array | right array contains the left value by strict equality                                              |
-| `not_in`      | scalar                             | non-empty same-type scalar array | present left value is absent from right array; missing does **not** match                           |
-| `gt`          | finite safe integer                | finite safe integer              | left > right                                                                                        |
-| `gte`         | finite safe integer                | finite safe integer              | left >= right                                                                                       |
-| `lt`          | finite safe integer                | finite safe integer              | left < right                                                                                        |
-| `lte`         | finite safe integer                | finite safe integer              | left <= right                                                                                       |
-| `contains`    | string or homogeneous scalar array | same-type string/scalar          | string contains substring by exact code-point sequence, or array contains scalar by strict equality |
-| `starts_with` | string                             | string                           | left begins with right by exact code-point sequence                                                 |
-| `ends_with`   | string                             | string                           | left ends with right by exact code-point sequence                                                   |
-| `exists`      | any field path                     | boolean                          | `true`: path is present; `false`: path is absent; comparison does not inspect truthiness            |
-
-Strings are case-sensitive and Unicode-preserving after the request/schema's single documented normalization pass. Locale-aware comparison and normalization inside the engine are forbidden. Empty right strings for `contains`, `starts_with`, and `ends_with` should be rejected as unhelpful/overbroad. Ordering comparisons on strings are invalid.
-
-For every operator except `exists`, a missing field returns `false`. A type mismatch is a policy/request validation error, not a match and not a coercion. Orchestration treats evaluator errors as authorization failure and never as allow.
-
-## Deterministic evaluation algorithm
-
-1. Validate language version, policy structure, targets, condition bounds, field allowlist, operator, and operand types.
-2. Validate and normalize the request using a versioned schema before it reaches the engine.
-3. Receive enabled candidates already scoped by trusted organization context, then filter exact environment, agent, tool, and action targets.
-4. Evaluate each applicable policy's `all` conditions using the operator table.
-5. Collect all matched policy/version IDs and effects. Sort evidence by stable policy ID/version only for reproducible output, never to determine precedence.
-6. If any matched effect is `deny`, result is `deny`.
-7. Otherwise, if any is `require_approval`, result is `approval_required`.
-8. Otherwise, if any is `allow`, result is `allow`.
-9. Otherwise, result is default `deny`.
-
-The output includes result, reason code, matched version references/effects, language version, and engine version. It must not include secrets or arbitrarily copy action values.
-
-## Validation and failure semantics
-
-Policy definitions are validated on draft/save and again when published/loaded. Published versions are immutable and content-digested. Invalid versions cannot be enabled. If storage nevertheless returns an invalid policy, or evaluator limits/errors occur, orchestration fails closed and emits a safe operational/audit signal.
-
-Request validation precedes policy lookup. The request schema rejects unknown fields where feasible, unknown tools/actions, invalid identifier formats, excessive values/collections, unsafe numbers, malformed currencies/dates, and nesting outside the action schema. Only canonical validated fields contribute to the versioned request digest.
-
-## Invoice-payment demo policies
-
-Fixtures define exact synthetic approved/blocked vendor IDs and permitted/prohibited ISO country codes. An explicit deny policy covers any tool/action other than the registered demo target at the gateway/applicability layer; unknown targets default deny even without such a rule.
-
-Representative policy set for USD + `sandbox` + authorized demo target:
-
-| Priority outcome     | Conditions (conceptual)                                                                  | Effect             |
-| -------------------- | ---------------------------------------------------------------------------------------- | ------------------ |
-| Block high amount    | `currency eq USD` and `amount_minor gte 1000000`                                         | `deny`             |
-| Block vendor         | `vendor_id in [synthetic blocked IDs]`                                                   | `deny`             |
-| Block country        | `destination_country in [synthetic prohibited codes]`                                    | `deny`             |
-| Review middle amount | approved vendor, permitted country, `amount_minor gte 100000`, `amount_minor lt 1000000` | `require_approval` |
-| Allow low amount     | approved vendor, permitted country, `amount_minor lt 100000`                             | `allow`            |
-
-All cases also require `sandbox`, the registered agent, `invoice_payment.simulate`, and `create` through the target. No-match, non-USD, missing classification, unauthorized target, invalid request, or engine failure denies by default. A blocked vendor or country wins even if an amount rule would allow/approve.
-
-## Examples of boundary behavior
-
-- USD 999.99 (`99999` minor units), approved vendor/permitted country → `allow`.
-- USD 1,000.00 (`100000`) through USD 9,999.99 (`999999`) → `approval_required` if no deny matches.
-- USD 10,000.00 (`1000000`) or greater → `deny`.
-- `amount_minor` as string `"100000"` → validation failure; no coercion.
-- Missing vendor status policy/match → default `deny`.
-- Both allow and require-approval match → `approval_required`.
-- Deny plus any other matched effect → `deny`.
-
-## Versioning and change control
-
-Language semantics change only through a new `language_version`; old versions remain evaluable for decision evidence until retention allows removal. Engine releases are separately versioned. Editing creates a new policy version, preserving author, time, normalized document, and digest. Activation is an audited administrative operation.
-
-Before implementation, resolve public canonical JSON/digest rules, final amount representation, condition complexity limits, policy target breadth, policy-change behavior for pending approvals, and whether rejected invalid requests receive a persisted decision or only a closed error plus audit event.
+The Phase 4 simulator accepts only an authenticated human session with a fresh tenant membership and permission. It reads active, published versions for one active organization/environment/agent and performs no decision, approval, runtime audit, execution, or tool call.

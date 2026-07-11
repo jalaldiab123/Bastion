@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -10,12 +11,24 @@ import { parseDatabaseConfig } from '@bastion/config';
 
 import { assertLocalDatabaseUrl } from '../src/index.js';
 
+async function waitForDatabaseConnectionsToClose(admin: Pool, databaseName: string): Promise<void> {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const result = await admin.query<{ connection_count: number }>(
+      `select count(*)::int as "connection_count" from pg_stat_activity where datname = $1`,
+      [databaseName],
+    );
+    if (result.rows[0]?.connection_count === 0) return;
+    await delay(25);
+  }
+  throw new Error('Disposable database connections did not close');
+}
+
 describe('reviewed migration chain', () => {
-  it('applies 0000 through 0003 to a disposable local database and cleans it up', async () => {
+  it('applies 0000 through 0004 to a disposable local database and cleans it up', async () => {
     const sourceUrl = parseDatabaseConfig(process.env).databaseUrl;
     assertLocalDatabaseUrl(sourceUrl, 'Migration integration test');
-    const databaseName = `bastion_phase3_${randomUUID().replaceAll('-', '_')}`;
-    if (!/^bastion_phase3_[a-z0-9_]+$/u.test(databaseName)) {
+    const databaseName = `bastion_phase4_${randomUUID().replaceAll('-', '_')}`;
+    if (!/^bastion_phase4_[a-z0-9_]+$/u.test(databaseName)) {
       throw new Error('Unsafe temporary database name');
     }
     const adminUrl = new URL(sourceUrl);
@@ -23,10 +36,12 @@ describe('reviewed migration chain', () => {
     const targetUrl = new URL(sourceUrl);
     targetUrl.pathname = `/${databaseName}`;
     const admin = new Pool({ connectionString: adminUrl.toString() });
+    let databaseCreated = false;
     let target: Pool | undefined;
 
     try {
       await admin.query(`create database "${databaseName}"`);
+      databaseCreated = true;
       target = new Pool({ connectionString: targetUrl.toString() });
       await migrate(drizzle(target), {
         migrationsFolder: resolve(process.cwd(), 'packages/db/drizzle'),
@@ -41,21 +56,33 @@ describe('reviewed migration chain', () => {
         'environments',
         'organization_memberships',
         'organizations',
+        'policies',
+        'policy_versions',
         'system_migration_probe',
         'user_sessions',
         'users',
       ]);
       const constraints = await target.query<{ constraint_name: string }>(
-        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials')`,
+        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions')`,
       );
       const names = new Set(constraints.rows.map((row) => row.constraint_name));
       expect(names).toContain('agents_environment_tenant_fk');
       expect(names).toContain('agent_credentials_agent_tenant_fk');
       expect(names).toContain('agent_credentials_verifier_length_check');
+      expect(names).toContain('policies_environment_tenant_fk');
+      expect(names).toContain('policies_active_version_tenant_fk');
+      expect(names).toContain('policy_versions_policy_tenant_fk');
+      expect(names).toContain('policy_versions_document_hash_length_check');
     } finally {
-      await target?.end();
-      await admin.query(`drop database if exists "${databaseName}" with (force)`);
-      await admin.end();
+      try {
+        await target?.end();
+        if (databaseCreated) {
+          await waitForDatabaseConnectionsToClose(admin, databaseName);
+          await admin.query(`drop database "${databaseName}"`);
+        }
+      } finally {
+        await admin.end();
+      }
     }
   });
 });
