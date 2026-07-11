@@ -3,7 +3,9 @@ import type { IncomingMessage } from 'node:http';
 
 import Fastify from 'fastify';
 
+import { agentCredentialFromRawHeaders } from '@bastion/auth';
 import type { GatewayConfig } from '@bastion/config';
+import type { AgentAuthenticationResult } from '@bastion/db';
 import type { Logger } from '@bastion/observability';
 
 import { createLivenessResponse, createReadinessResponse, GATEWAY_SERVICE } from './health.js';
@@ -15,6 +17,7 @@ export const REQUEST_TIMEOUT_MILLISECONDS = 10_000;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
 
 export type BuildServerOptions = Readonly<{
+  authenticateAgent: (rawToken: string) => Promise<AgentAuthenticationResult>;
   checkDatabase: () => Promise<void>;
   config: GatewayConfig;
   logger: Logger;
@@ -28,7 +31,7 @@ function requestIdFromHeader(request: IncomingMessage): string {
   return randomUUID();
 }
 
-function safeErrorBody(requestId: string, status: 'error' | 'not_found') {
+function safeErrorBody(requestId: string, status: 'error' | 'not_found' | 'unauthorized') {
   return {
     requestId,
     service: GATEWAY_SERVICE,
@@ -62,6 +65,36 @@ export function buildServer(options: BuildServerOptions) {
   server.get('/health/ready', async (_request, reply) => {
     const response = await createReadinessResponse(options.checkDatabase);
     await reply.code(response.status === 'ready' ? 200 : 503).send(response);
+  });
+
+  server.get('/v1/agent/whoami', async (request, reply) => {
+    const rawToken = agentCredentialFromRawHeaders(request.raw.rawHeaders);
+    if (rawToken === null) {
+      request.log.warn({ reason: 'malformed_credential' }, 'agent authentication rejected');
+      await reply.code(401).send(safeErrorBody(request.id, 'unauthorized'));
+      return;
+    }
+    const authentication = await options.authenticateAgent(rawToken);
+    if (!authentication.authenticated) {
+      request.log.warn({ reason: authentication.reason }, 'agent authentication rejected');
+      await reply.code(401).send(safeErrorBody(request.id, 'unauthorized'));
+      return;
+    }
+    reply.header('cache-control', 'no-store');
+    await reply.code(200).send({
+      identity: {
+        agentDisplayName: authentication.context.agentDisplayName,
+        agentId: authentication.context.agentId,
+        agentStatus: authentication.context.agentStatus,
+        credentialPublicPrefix: authentication.context.credentialPublicPrefix,
+        environmentId: authentication.context.environmentId,
+        organizationId: authentication.context.organizationId,
+      },
+      requestId: request.id,
+      service: GATEWAY_SERVICE,
+      status: 'authenticated',
+      timestamp: new Date().toISOString(),
+    });
   });
 
   server.setNotFoundHandler(async (request, reply) => {

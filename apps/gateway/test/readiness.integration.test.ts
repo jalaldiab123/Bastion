@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { parseDatabaseConfig } from '@bastion/config';
-import { createDatabase, type DatabaseRuntime } from '@bastion/db';
+import { assertLocalDatabaseUrl, createDatabase, type DatabaseRuntime } from '@bastion/db';
 import { createLogger } from '@bastion/observability';
 
 import { buildServer } from '../src/app.js';
@@ -11,13 +11,7 @@ describe('gateway PostgreSQL readiness integration', () => {
 
   beforeAll(() => {
     const config = parseDatabaseConfig(process.env);
-    const host = new URL(config.databaseUrl).hostname;
-    if (
-      !new Set(['127.0.0.1', '::1', 'localhost']).has(host) &&
-      process.env.BASTION_CI !== 'true'
-    ) {
-      throw new Error('Integration tests require a loopback database unless BASTION_CI=true');
-    }
+    assertLocalDatabaseUrl(config.databaseUrl, 'Integration tests');
     database = createDatabase(config);
   });
 
@@ -25,6 +19,7 @@ describe('gateway PostgreSQL readiness integration', () => {
 
   it('reports ready using a real PostgreSQL connection', async () => {
     const server = buildServer({
+      authenticateAgent: async () => ({ authenticated: false, reason: 'invalid_credential' }),
       checkDatabase: database.check,
       config: Object.freeze({
         environment: 'test',

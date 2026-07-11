@@ -45,9 +45,13 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** An attacker impersonates an agent after reading plaintext from storage, logs, CI, UI, developer systems, or transit.
 - **Affected assets:** Agent identity, decisions, rate limits, audit attribution, proposal confidentiality.
-- **Planned mitigation:** High-entropy split keys; one-time display; store only versioned keyed verifier/digest with secret-manager pepper; TLS; centralized recursive redaction; generic errors; scoped, expiring/revocable keys; rotation; use timestamps and anomalous-use signals.
+- **Planned mitigation:** High-entropy split keys; one-time display; store only the versioned 32-byte
+  SHA-256 verifier defined by ADR 0011; TLS; centralized redaction; generic errors; scoped,
+  expiring/revocable credentials; rotation; and throttled last-use timestamps.
 - **Residual risk:** Theft from the agent runtime or one-time display, malicious tenant administrators, and undetected use before revocation.
-- **Deferred work:** Workload identity/mTLS, customer IP/network restrictions, automated anomaly response, HSM-backed key material, secret scanning integrations.
+- **Deferred work:** Workload identity/mTLS, keyed verifier/pepper migration if later justified,
+  customer IP/network restrictions, automated anomaly response, HSM-backed material, and secret
+  scanning integrations.
 
 ### T3 — Replayed authorization/status requests (S/T/D)
 

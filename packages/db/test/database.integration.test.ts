@@ -2,22 +2,14 @@ import { parseDatabaseConfig } from '@bastion/config';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { createDatabase, type DatabaseRuntime } from '../src/index.js';
-
-function assertSafeIntegrationTarget(databaseUrl: string): void {
-  const url = new URL(databaseUrl);
-  const localHosts = new Set(['127.0.0.1', '::1', 'localhost']);
-  if (!localHosts.has(url.hostname) && process.env.BASTION_CI !== 'true') {
-    throw new Error('Integration tests require a loopback database unless BASTION_CI=true');
-  }
-}
+import { assertLocalDatabaseUrl, createDatabase, type DatabaseRuntime } from '../src/index.js';
 
 describe('PostgreSQL integration', () => {
   let database: DatabaseRuntime;
 
   beforeAll(() => {
     const config = parseDatabaseConfig(process.env);
-    assertSafeIntegrationTarget(config.databaseUrl);
+    assertLocalDatabaseUrl(config.databaseUrl, 'Integration tests');
     database = createDatabase(config);
   });
 

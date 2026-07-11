@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { GatewayConfig } from '@bastion/config';
+import { issueAgentCredentialToken } from '@bastion/auth';
+import type { AgentAuthenticationResult } from '@bastion/db';
 import { createLogger } from '@bastion/observability';
 
 import { buildServer, MAX_URL_CHARACTERS } from '../src/app.js';
@@ -12,8 +14,14 @@ const config: GatewayConfig = Object.freeze({
   port: 3001,
 });
 
-function makeServer(checkDatabase: () => Promise<void>) {
+function makeServer(
+  checkDatabase: () => Promise<void>,
+  authenticateAgent: (rawToken: string) => Promise<AgentAuthenticationResult> = vi
+    .fn()
+    .mockResolvedValue({ authenticated: false, reason: 'invalid_credential' }),
+) {
   return buildServer({
+    authenticateAgent,
     checkDatabase,
     config,
     logger: createLogger({ environment: 'test', level: 'silent', service: 'gateway-test' }),
@@ -97,4 +105,52 @@ describe('gateway server', () => {
     expect(response.json()).toMatchObject({ service: 'bastion-gateway', status: 'not_found' });
     await server.close();
   });
+
+  it('returns safe authenticated agent identity from the injected verifier', async () => {
+    const issued = issueAgentCredentialToken();
+    const authenticateAgent = vi.fn().mockResolvedValue({
+      authenticated: true,
+      context: {
+        agentDisplayName: 'Synthetic agent',
+        agentId: '20000000-0000-4000-8000-000000000001',
+        agentStatus: 'active',
+        credentialId: issued.credentialId,
+        credentialPublicPrefix: issued.publicPrefix,
+        environmentId: '30000000-0000-4000-8000-000000000001',
+        organizationId: '40000000-0000-4000-8000-000000000001',
+      },
+    } satisfies AgentAuthenticationResult);
+    const server = makeServer(vi.fn().mockResolvedValue(undefined), authenticateAgent);
+    const response = await server.inject({
+      headers: { authorization: `Bearer ${issued.rawToken}` },
+      method: 'GET',
+      url: '/v1/agent/whoami',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toMatchObject({
+      identity: {
+        agentId: '20000000-0000-4000-8000-000000000001',
+        credentialPublicPrefix: issued.publicPrefix,
+      },
+      status: 'authenticated',
+    });
+    expect(response.body).not.toContain(issued.rawToken);
+    expect(authenticateAgent).toHaveBeenCalledWith(issued.rawToken);
+    await server.close();
+  });
+
+  it.each([{}, { authorization: 'Basic synthetic' }, { authorization: 'Bearer malformed' }])(
+    'returns one generic 401 for malformed authentication',
+    async (headers) => {
+      const server = makeServer(vi.fn().mockResolvedValue(undefined));
+      const response = await server.inject({ headers, method: 'GET', url: '/v1/agent/whoami' });
+
+      expect(response.statusCode).toBe(401);
+      expect(response.json()).toMatchObject({ service: 'bastion-gateway', status: 'unauthorized' });
+      expect(response.body).not.toContain('credential');
+      await server.close();
+    },
+  );
 });

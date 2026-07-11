@@ -121,6 +121,13 @@ require an exact configured origin. Checkpoint 2B adds centralized permissions, 
 switching, tenant-qualified repositories, organization-row locking for mutations, and transactional
 administrative audit events. It does not add any runtime-plane agent capability.
 
+Phase 3 adds the next bounded identity layer. An agent is permanently assigned to one organization
+and environment. A versioned bearer credential contains a non-secret UUID lookup ID and 256-bit
+secret; PostgreSQL stores only a fixed 32-byte SHA-256 verifier and safe metadata. Runtime
+authentication derives organization, environment, agent, and credential IDs exclusively from the
+verified row and live relationships. `GET /v1/agent/whoami` proves that trusted context without
+implementing policy or decision behavior.
+
 ### Runtime flow
 
 Agent key → verifier/status checks → validated and bounded proposal → canonical digest/idempotency → scoped policy versions → pure evaluation → transactional decision/approval/audit persistence → three-state response.
@@ -143,7 +150,7 @@ No migrations are created in Phase 0. All tenant-owned tables include `organizat
 | `organization_memberships` | Human membership and role (`organization_id`, `user_id`, role, status)                                                                                                    | Unique org + user; references both; changes audited                                                                                                       |
 | `environments`             | Isolation/scope such as sandbox (`id`, `organization_id`, name, kind, status)                                                                                             | Unique org + name; agents/policies/requests reference tenant-consistent environment                                                                       |
 | `agents`                   | Registered workload (`id`, `organization_id`, `environment_id`, name, status)                                                                                             | Unique within tenant/environment; owns keys and requests                                                                                                  |
-| `agent_api_keys`           | Non-secret key ID, verifier version/digest, optional pepper version, agent/org IDs, status, expiry, last-used metadata, revoked metadata                                  | Raw secret absent; multiple keys support rotation; lookup key ID never bypasses org/agent validation                                                      |
+| `agent_credentials`        | Non-secret credential ID, fixed verifier version/digest, agent/org IDs, expiry, last-used and revocation metadata                                                         | Raw secret absent; multiple credentials support rotation; lookup ID never bypasses org/agent/environment validation                                       |
 | `policies`                 | Stable policy identity, organization scope, name/status/target metadata                                                                                                   | Has many immutable versions; active version pointer/change audited                                                                                        |
 | `policy_versions`          | Immutable language version, normalized definition, content digest, author/time/version number                                                                             | Unique policy + version; no in-place edits; referenced by evaluation evidence/join table if needed                                                        |
 | `decision_requests`        | Immutable canonical proposal/envelope, digest/schema version, organization/environment/agent, tool/action, received/expiry timestamps, sensitivity-minimized display data | Digest binds approvals; one logical request per idempotency claim; never mutated after evaluation                                                         |
@@ -158,7 +165,7 @@ Key relationship sketch:
 
 ```text
 users --< organization_memberships >-- organizations
-organizations --< environments --< agents --< agent_api_keys
+organizations --< environments --< agents --< agent_credentials
 organizations --< policies --< policy_versions
 agents --< decision_requests --1 decisions
 decision_requests --0..1 approval_requests
@@ -180,7 +187,8 @@ Business writes and audit rows share a transaction. Every rejected authorization
 - Initially one region and one environment per deployment tier, behind managed TLS/load balancing.
 - Separate stateless web and gateway processes/images, scaling independently; PostgreSQL is managed or equivalently backed up and encrypted.
 - Separate service identities and least-privilege database roles are preferred, with migrations run by a distinct controlled identity.
-- Secrets live in a deployment secret manager, never repository files or image layers. Key-verifier pepper rotation is versioned.
+- Secrets live in a deployment secret manager, never repository files or image layers. Phase 3
+  bearer verifiers have no pepper under ADR 0011; future verifier changes require versioning and migration.
 - Egress from the gateway is restricted; it has no need to reach customer tools. The demo has no real payment network access.
 - Observability receives redacted structured data. Access, retention, alerting, backups, restore testing, RPO/RTO, and incident response must be defined before staging/pilot.
 - Docker Compose is for local dependencies, not production orchestration. GitHub Actions will lint, type-check, test, scan, and build in later milestones.

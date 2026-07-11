@@ -9,6 +9,7 @@ import type { DomainError, Role } from '@bastion/shared';
 
 import {
   addOrganizationMember,
+  assertLocalDatabaseUrl,
   auditEvents,
   createDatabase,
   createDevelopmentSession,
@@ -33,13 +34,6 @@ import {
   userSessions,
   type DatabaseRuntime,
 } from '../src/index.js';
-
-function assertSafeIntegrationTarget(databaseUrl: string): void {
-  const host = new URL(databaseUrl).hostname;
-  if (!new Set(['127.0.0.1', '::1', 'localhost']).has(host) && process.env.BASTION_CI !== 'true') {
-    throw new Error('Integration tests require a loopback database unless BASTION_CI=true');
-  }
-}
 
 describe.sequential('Checkpoint 2B tenant administration', () => {
   let database: DatabaseRuntime;
@@ -137,7 +131,7 @@ describe.sequential('Checkpoint 2B tenant administration', () => {
 
   beforeAll(() => {
     const config = parseDatabaseConfig(process.env);
-    assertSafeIntegrationTarget(config.databaseUrl);
+    assertLocalDatabaseUrl(config.databaseUrl, 'Integration tests');
     database = createDatabase(config);
   });
 

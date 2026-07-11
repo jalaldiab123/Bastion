@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   checkDatabaseConnection,
   createDatabase,
+  assertLocalDatabaseUrl,
   hasDatabaseErrorCode,
   type QueryExecutor,
 } from '../src/index.js';
@@ -48,5 +49,21 @@ describe('database connectivity helper', () => {
     const cyclic = new Error('cycle') as Error & { cause?: unknown };
     cyclic.cause = cyclic;
     expect(hasDatabaseErrorCode(cyclic, '23505')).toBe(false);
+  });
+});
+
+describe('local database safety boundary', () => {
+  it('allows loopback databases and rejects non-loopback even with legacy CI flags', () => {
+    expect(() =>
+      assertLocalDatabaseUrl('postgresql://local:local@127.0.0.1:5432/local', 'Test'),
+    ).not.toThrow();
+    process.env.BASTION_CI = 'true';
+    try {
+      expect(() =>
+        assertLocalDatabaseUrl('postgresql://local:local@database.example/local', 'Test'),
+      ).toThrow('Test requires a loopback database');
+    } finally {
+      delete process.env.BASTION_CI;
+    }
   });
 });

@@ -6,6 +6,7 @@ export const MEMBERSHIP_ROLES = ['owner', 'admin', 'security_admin', 'operator',
 export const MEMBERSHIP_STATUSES = ['active', 'inactive'] as const;
 export const ENVIRONMENT_TYPES = ['sandbox', 'staging', 'production', 'custom'] as const;
 export const ENVIRONMENT_STATUSES = ['active', 'disabled'] as const;
+export const AGENT_STATUSES = ['active', 'disabled'] as const;
 
 export type UserStatus = (typeof USER_STATUSES)[number];
 export type OrganizationStatus = (typeof ORGANIZATION_STATUSES)[number];
@@ -13,6 +14,7 @@ export type Role = (typeof MEMBERSHIP_ROLES)[number];
 export type MembershipStatus = (typeof MEMBERSHIP_STATUSES)[number];
 export type EnvironmentType = (typeof ENVIRONMENT_TYPES)[number];
 export type EnvironmentStatus = (typeof ENVIRONMENT_STATUSES)[number];
+export type AgentStatus = (typeof AGENT_STATUSES)[number];
 
 function containsAsciiControlCharacter(value: string): boolean {
   for (const character of value) {
@@ -52,6 +54,31 @@ export const roleSchema = z.enum(MEMBERSHIP_ROLES);
 export const membershipStatusSchema = z.enum(MEMBERSHIP_STATUSES);
 export const environmentTypeSchema = z.enum(ENVIRONMENT_TYPES);
 export const environmentStatusSchema = z.enum(ENVIRONMENT_STATUSES);
+export const agentStatusSchema = z.enum(AGENT_STATUSES);
+export const agentKeySchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(3)
+  .max(63)
+  .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u);
+export const agentDisplayNameSchema = safeDisplayText.max(120);
+export const agentDescriptionSchema = z.union([
+  z.null(),
+  z
+    .string()
+    .trim()
+    .max(500)
+    .refine((value) => !containsAsciiControlCharacter(value), 'must not contain control characters')
+    .transform((value) => (value.length === 0 ? null : value)),
+]);
+export const agentCredentialLabelSchema = safeDisplayText.max(120);
+export const agentCredentialExpirationSchema = z.union([
+  z.literal('').transform(() => null),
+  z.null(),
+  z.date(),
+  z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
+]);
 
 export const developmentLoginInputSchema = z.object({ email: normalizedEmailSchema });
 export const createOrganizationInputSchema = z.object({
@@ -84,6 +111,30 @@ export const updateEnvironmentInputSchema = z.object({
 export const updateEnvironmentStatusInputSchema = z.object({
   environmentId: opaqueIdSchema,
   status: environmentStatusSchema,
+});
+export const createAgentInputSchema = z.object({
+  description: agentDescriptionSchema,
+  displayName: agentDisplayNameSchema,
+  environmentId: opaqueIdSchema,
+  key: agentKeySchema,
+});
+export const updateAgentInputSchema = z.object({
+  agentId: opaqueIdSchema,
+  description: agentDescriptionSchema,
+  displayName: agentDisplayNameSchema,
+});
+export const updateAgentStatusInputSchema = z.object({
+  agentId: opaqueIdSchema,
+  status: agentStatusSchema,
+});
+export const issueAgentCredentialInputSchema = z.object({
+  agentId: opaqueIdSchema,
+  expiresAt: agentCredentialExpirationSchema,
+  label: agentCredentialLabelSchema,
+});
+export const revokeAgentCredentialInputSchema = z.object({
+  agentId: opaqueIdSchema,
+  credentialId: opaqueIdSchema,
 });
 export const activityPageSchema = z.coerce.number().int().min(1).max(100).default(1);
 

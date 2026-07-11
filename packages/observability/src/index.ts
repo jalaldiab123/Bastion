@@ -7,12 +7,21 @@ export type { Logger } from 'pino';
 
 const sensitiveNames = [
   'authorization',
+  'Authorization',
+  'bearer',
+  'body',
   'cookie',
+  'credential',
+  'agentCredential',
+  'agentToken',
+  'hash',
+  'headers',
   'password',
   'secret',
   'token',
   'apiKey',
   'privateKey',
+  'verifier',
 ];
 
 export const REDACTION_PATHS = Object.freeze([

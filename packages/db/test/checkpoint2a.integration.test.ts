@@ -9,6 +9,7 @@ import type { DomainError } from '@bastion/shared';
 
 import {
   auditEvents,
+  assertLocalDatabaseUrl,
   createDatabase,
   createDevelopmentSession,
   createOrganization,
@@ -27,13 +28,6 @@ import {
   type DatabaseRuntime,
 } from '../src/index.js';
 
-function assertSafeIntegrationTarget(databaseUrl: string): void {
-  const host = new URL(databaseUrl).hostname;
-  if (!new Set(['127.0.0.1', '::1', 'localhost']).has(host) && process.env.BASTION_CI !== 'true') {
-    throw new Error('Integration tests require a loopback database unless BASTION_CI=true');
-  }
-}
-
 describe.sequential('Checkpoint 2A PostgreSQL foundation', () => {
   let database: DatabaseRuntime;
   const developmentViewerId = '10000000-0000-4000-8000-000000000005';
@@ -44,7 +38,7 @@ describe.sequential('Checkpoint 2A PostgreSQL foundation', () => {
 
   beforeAll(() => {
     const config = parseDatabaseConfig(process.env);
-    assertSafeIntegrationTarget(config.databaseUrl);
+    assertLocalDatabaseUrl(config.databaseUrl, 'Integration tests');
     database = createDatabase(config);
   });
 

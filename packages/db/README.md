@@ -1,8 +1,8 @@
 # Database foundation
 
 This package contains PostgreSQL/Drizzle connectivity, migration infrastructure, and the Phase 2
-human identity and tenant-administration persistence boundary. It does not contain agent, policy,
-decision, approval, idempotency, or runtime audit-domain entities.
+human identity, tenant administration, and Phase 3 agent-credential persistence boundary. It does
+not contain policies, decisions, approvals, idempotency, or runtime action/audit-domain entities.
 
 The `system_migration_probe` table exists solely to validate generated migrations in Phase 1. Once
 applied, its migration must not be edited; future changes require a new reviewed migration.
@@ -30,7 +30,14 @@ for that once real tenant data exists. The Checkpoint 2B services require an exp
 ID for every owned-resource operation and insert successful administrative audit events in the same
 transaction as their mutation.
 
-The development seed refuses non-loopback databases unless explicitly running in CI and requires
-development authentication to be enabled. Rerunning it updates synthetic display data but never
-reactivates a disabled user. Never run these commands against an unknown or production database.
+Migration `0003` adds only `agents`, `agent_credentials`, and the constrained `agent_status` enum.
+Agents are organization/environment bound through composite foreign keys. Credentials store a
+32-byte SHA-256 verifier and safe metadata only; raw tokens are never persisted. All foreign keys
+are restrictive, and the migration has no data backfill. A rollback that drops these tables would
+destroy agent identity history and therefore requires a separately reviewed forward migration and
+backup.
+
+The development seed refuses non-loopback databases without an environment-variable bypass and
+requires development authentication to be enabled. Rerunning it updates synthetic display data but
+never reactivates a disabled user. Never run these commands against an unknown or production database.
 Local values are synthetic and live in the ignored `.env` copied from `.env.example`.

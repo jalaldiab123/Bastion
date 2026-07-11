@@ -1,6 +1,6 @@
 # ADR 0005: Split Agent API Keys with One-Time Secret Display
 
-- **Status:** Accepted for planning
+- **Status:** Accepted for planning; verifier detail superseded by ADR 0011
 - **Date:** 2026-07-10
 
 ## Context

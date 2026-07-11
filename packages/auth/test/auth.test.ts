@@ -27,10 +27,26 @@ describe('control-plane permissions', () => {
       'organization:view',
       'members:view',
       'environments:view',
+      'agents:view',
       'activity:view',
+      'agents:disable',
+      'agent_credentials:view',
+      'agent_credentials:revoke',
     ],
-    operator: ['organization:switch', 'organization:view', 'members:view', 'environments:view'],
-    viewer: ['organization:switch', 'organization:view', 'members:view', 'environments:view'],
+    operator: [
+      'organization:switch',
+      'organization:view',
+      'members:view',
+      'environments:view',
+      'agents:view',
+    ],
+    viewer: [
+      'organization:switch',
+      'organization:view',
+      'members:view',
+      'environments:view',
+      'agents:view',
+    ],
   } as const;
 
   it.each(['owner', 'admin', 'security_admin', 'operator', 'viewer'] as const)(

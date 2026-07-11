@@ -47,6 +47,25 @@ function activityDetails(
   if (eventType === 'environment.updated' && metadata.changedField === 'display_name') {
     return 'Display name changed';
   }
+  if (
+    eventType === 'agent.updated' &&
+    typeof metadata.displayNameChanged === 'boolean' &&
+    typeof metadata.descriptionChanged === 'boolean'
+  ) {
+    if (metadata.displayNameChanged && metadata.descriptionChanged) {
+      return 'Display name and description changed';
+    }
+    return metadata.displayNameChanged ? 'Display name changed' : 'Description changed';
+  }
+  if (eventType === 'agent.disabled' && typeof metadata.revokedCount === 'number') {
+    return `Revoked credentials: ${metadata.revokedCount}`;
+  }
+  if (
+    (eventType === 'agent.credential_issued' || eventType === 'agent.credential_revoked') &&
+    typeof metadata.publicPrefix === 'string'
+  ) {
+    return `Credential prefix: ${metadata.publicPrefix}`;
+  }
   return undefined;
 }
 

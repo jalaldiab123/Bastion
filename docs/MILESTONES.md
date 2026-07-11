@@ -51,10 +51,10 @@ Milestone 5 can begin after shared validation/types are established in Milestone
 ## 4. Agent registration and API keys
 
 - **Objective:** Create organization/environment-bound agents and safe credential lifecycle management.
-- **Major deliverables:** Agent/key schema and migrations; CSPRNG split-key format; versioned verifier/pepper strategy; one-time issuance UI/API; authenticate, rotate, expire, revoke; safe metadata and audit events.
+- **Major deliverables:** Agent/credential schema and migrations; CSPRNG split-key format; versioned verifier strategy; one-time issuance UI/API; authenticate, rotate, expire, revoke; safe metadata and audit events.
 - **Dependencies:** Milestone 3 permissions, environments, database and secrets approach.
 - **Acceptance criteria:** Authorized admin can register agent and see raw key once; database/logs/audit do not contain it; valid key authenticates correct active agent/environment; invalid/revoked/expired keys fail generically and closed.
-- **Security considerations:** Entropy, constant-time-compatible verification, secret-manager pepper and version rotation, lookup enumeration, rate limits, last-used privacy, privileged issuance/revocation.
+- **Security considerations:** Entropy, fixed-length constant-time verification, verifier versioning, lookup enumeration, rate limits, last-used privacy, privileged issuance/revocation, and ADR 0011's no-pepper trade-off.
 - **Eventually required tests:** Key entropy/format, verifier known vectors, raw-key persistence/telemetry sentinel scan, wrong-agent/org/status, expiry/revocation/rotation races, authentication rate limiting, permission matrix and audit completeness.
 
 ## 5. Pure policy engine
@@ -136,4 +136,6 @@ development identity, secure server sessions, atomic organization bootstrap, cre
 sandbox environment, and the audit foundation. Checkpoint 2B adds active organization switching,
 centralized RBAC, membership/environment administration, owner-invariant concurrency controls,
 adversarial tenant tests, minimal control-plane pages, and the bounded Administrative Activity list.
-Phase 3 agent/API-key work remains unimplemented and requires a separate task and review gate.
+Phase 3 implements Milestone 4's bounded agent registry, environment binding, one-time credential
+issuance, runtime authentication proof, revocation, safe metadata, and administrative events. It
+does not begin the pure policy engine or authorization gateway milestones.

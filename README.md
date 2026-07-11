@@ -1,16 +1,17 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This branch currently contains the **Phase 2 human tenant
-control foundation through Checkpoint 2B**, not a working authorization product.
+audit platform for enterprise AI agents. This branch contains the **Phase 3 agent identity and
+credential foundation**, not a working authorization product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
 development identities, verifier-backed server sessions, login/logout, organization bootstrap and
 switching, centralized human RBAC, tenant-scoped member/environment administration, final-owner
-protection, and a minimal administrative activity list. The identity adapter is for local
-development only and is rejected by production configuration. Bastion does not yet provide
-enterprise identity, invitations, agent authentication, policies, authorization decisions,
-approvals, agent activity, a full audit dashboard, SDK behavior, or the invoice demo.
+protection, environment-bound agent registration, one-time agent credential issuance, gateway
+authentication/revocation, and a minimal administrative activity list. The human identity adapter
+is for local development only and is rejected by production configuration. Bastion does not yet
+provide enterprise identity, invitations, policies, authorization decisions, approvals, agent
+activity, a full audit dashboard, SDK behavior, or the invoice demo.
 
 Nothing in this repository should be represented as secure, compliant, certified, immutable, or
 production-ready. Bastion does not execute customer tools or connect to banks/payment processors.
@@ -69,6 +70,12 @@ memberships. `/app`, `/app/members`, `/app/environments`, and `/app/activity` pr
 minimal Checkpoint 2B control plane. The activity page is human administrative activity only; it is
 not agent history.
 
+`/app/agents` and `/app/agents/[agentId]` provide minimal Phase 3 machine-identity administration.
+Agent credentials use `bst_agent_v1.<credential-id>.<secret>`, are returned once in a no-store
+response, and are never retrievable later. The runtime proof endpoint is
+`GET http://127.0.0.1:3001/v1/agent/whoami`; it authenticates the bearer credential and returns safe
+trusted identity metadata only. It does not authorize or execute any action.
+
 ## Health endpoints
 
 | Service | Liveness               | Readiness               |
@@ -124,8 +131,9 @@ Inspect generated SQL before applying it and never edit an applied migration. Mi
 additive and requires no backfill; rollback is a new reviewed migration after backing up any data,
 not an edit to migration history.
 
-PostgreSQL integration tests reject non-loopback URLs locally. CI must explicitly set `BASTION_CI=true`
-and uses synthetic workflow credentials.
+Development seeds, integration tests, and temporary migration helpers require a loopback database
+without an environment-variable bypass. CI uses loopback PostgreSQL and synthetic workflow
+credentials.
 
 ## Validation
 
@@ -169,9 +177,10 @@ pnpm run ci
 - [Threat model](docs/THREAT_MODEL.md)
 - [Policy language](docs/POLICY_LANGUAGE.md)
 - [Milestones](docs/MILESTONES.md)
+- [Phase 3 agent identity](docs/PHASE_3_AGENT_IDENTITY.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Checkpoint 2B is the end of the implemented Phase 2 scope. Do not implement agents, keys, policies,
-authorization decisions, approvals, agent activity, the full audit dashboard, SDK behavior, or the
-demo agent as incidental follow-up work.
+Phase 3 ends at agent identity and credential authentication. Do not implement policies,
+authorization decisions, approvals, agent action history, execution telemetry, the full audit
+dashboard, SDK behavior, or the demo agent as incidental follow-up work.

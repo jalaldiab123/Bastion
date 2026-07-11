@@ -1,5 +1,5 @@
 import { ConfigurationError, parseDatabaseConfig, parseGatewayConfig } from '@bastion/config';
-import { createDatabase } from '@bastion/db';
+import { authenticateAgentCredential, createDatabase } from '@bastion/db';
 import { createLogger } from '@bastion/observability';
 
 import { buildServer } from './app.js';
@@ -14,7 +14,12 @@ async function main(): Promise<void> {
   const database = createDatabase(parseDatabaseConfig(process.env), {
     onUnexpectedPoolError: () => logger.warn('database pool connection lost'),
   });
-  const server = buildServer({ checkDatabase: database.check, config, logger });
+  const server = buildServer({
+    authenticateAgent: (rawToken) => authenticateAgentCredential(database, rawToken),
+    checkDatabase: database.check,
+    config,
+    logger,
+  });
   let shuttingDown = false;
 
   const shutdown = async (signal: string): Promise<void> => {
