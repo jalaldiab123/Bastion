@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify Phase 1 foundation
+    name: Verify Phase 2 tenant foundation
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -30,11 +30,13 @@ jobs:
     env:
       BASTION_CI: 'true'
       DATABASE_URL: postgresql://bastion_ci:bastion_ci_only_password@127.0.0.1:5432/bastion_ci
+      DEV_AUTH_ENABLED: 'true'
       GATEWAY_HOST: 127.0.0.1
       GATEWAY_PORT: '3001'
       LOG_LEVEL: silent
       NODE_ENV: test
       PORT: '3000'
+      WEB_ORIGIN: http://127.0.0.1:3000
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -56,8 +58,11 @@ jobs:
       - name: Build shared packages
         run: pnpm build:packages
 
-      - name: Apply technical migration
+      - name: Apply reviewed migrations
         run: pnpm db:migrate
+
+      - name: Seed synthetic development identities
+        run: pnpm db:seed:development
 
       - name: Check formatting
         run: pnpm format:check

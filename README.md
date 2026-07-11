@@ -1,14 +1,16 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This repository currently contains the **Phase 1 development
-foundation**, not a working authorization product.
+audit platform for enterprise AI agents. This branch currently contains the **Phase 2 human tenant
+control foundation through Checkpoint 2B**, not a working authorization product.
 
-The implemented scope is deliberately small: a pnpm/Turborepo workspace, strict TypeScript, minimal
-Next.js and Fastify application shells, validated server configuration, redacted Pino logging,
-PostgreSQL/Drizzle connectivity, a technical migration probe, Vitest, Docker Compose, and GitHub
-Actions. Bastion does not yet authenticate users or agents, evaluate policies, make authorization
-decisions, manage approvals, emit audit events, provide an SDK, or run the invoice demo.
+The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
+development identities, verifier-backed server sessions, login/logout, organization bootstrap and
+switching, centralized human RBAC, tenant-scoped member/environment administration, final-owner
+protection, and a minimal administrative activity list. The identity adapter is for local
+development only and is rejected by production configuration. Bastion does not yet provide
+enterprise identity, invitations, agent authentication, policies, authorization decisions,
+approvals, agent activity, a full audit dashboard, SDK behavior, or the invoice demo.
 
 Nothing in this repository should be represented as secure, compliant, certified, immutable, or
 production-ready. Bastion does not execute customer tools or connect to banks/payment processors.
@@ -30,6 +32,7 @@ pnpm install
 cp .env.example .env
 pnpm infra:up
 pnpm db:migrate
+pnpm db:seed:development
 pnpm db:check
 ```
 
@@ -51,6 +54,21 @@ The web port uses Next.js's native `PORT` variable. The gateway uses `GATEWAY_HO
 `GATEWAY_PORT`. Both applications validate their required server environment at startup; missing or
 invalid values stop startup without printing values.
 
+`DEV_AUTH_ENABLED=true` enables the synthetic identity picker only in development/test.
+`WEB_ORIGIN` is the exact trusted origin required for state-changing form requests. Production
+configuration rejects development authentication and requires an HTTPS origin.
+
+After seeding, open `/login` and select one of the synthetic `@bastion.local` identities. A login
+creates an opaque, HTTP-only, same-site session cookie. Only its SHA-256 verifier is stored; the raw
+token is never queried or persisted. New users create their first organization through `/onboarding`.
+That transaction also creates an active owner membership, a default sandbox environment, sets the
+session's active organization, and records the related administrative audit events.
+
+Authenticated users can switch only among active organizations in which they have active
+memberships. `/app`, `/app/members`, `/app/environments`, and `/app/activity` provide the intentionally
+minimal Checkpoint 2B control plane. The activity page is human administrative activity only; it is
+not agent history.
+
 ## Health endpoints
 
 | Service | Liveness               | Readiness               |
@@ -69,23 +87,24 @@ measured production settings.
 
 ## Commands
 
-| Command                 | Purpose                                                            |
-| ----------------------- | ------------------------------------------------------------------ |
-| `pnpm dev`              | Start package watchers, web, and gateway                           |
-| `pnpm build`            | Build every meaningful workspace for production                    |
-| `pnpm lint`             | Run shared ESLint checks                                           |
-| `pnpm format`           | Format repository files with Prettier                              |
-| `pnpm format:check`     | Verify formatting without changes                                  |
-| `pnpm typecheck`        | Run strict TypeScript in every meaningful workspace                |
-| `pnpm test`             | Build shared packages and run database-free unit tests             |
-| `pnpm test:integration` | Run explicitly local/CI PostgreSQL integration tests               |
-| `pnpm run ci`           | Run formatting, linting, types, unit/integration tests, and builds |
-| `pnpm infra:up`         | Start and wait for local PostgreSQL                                |
-| `pnpm infra:down`       | Remove the local container/network but preserve its named volume   |
-| `pnpm infra:logs`       | Follow PostgreSQL logs                                             |
-| `pnpm db:generate`      | Generate reviewed Drizzle SQL from the technical schema            |
-| `pnpm db:migrate`       | Apply committed Drizzle migrations                                 |
-| `pnpm db:check`         | Run a sanitized database connectivity probe                        |
+| Command                    | Purpose                                                            |
+| -------------------------- | ------------------------------------------------------------------ |
+| `pnpm dev`                 | Start package watchers, web, and gateway                           |
+| `pnpm build`               | Build every meaningful workspace for production                    |
+| `pnpm lint`                | Run shared ESLint checks                                           |
+| `pnpm format`              | Format repository files with Prettier                              |
+| `pnpm format:check`        | Verify formatting without changes                                  |
+| `pnpm typecheck`           | Run strict TypeScript in every meaningful workspace                |
+| `pnpm test`                | Build shared packages and run database-free unit tests             |
+| `pnpm test:integration`    | Run explicitly local/CI PostgreSQL integration tests               |
+| `pnpm run ci`              | Run formatting, linting, types, unit/integration tests, and builds |
+| `pnpm infra:up`            | Start and wait for local PostgreSQL                                |
+| `pnpm infra:down`          | Remove the local container/network but preserve its named volume   |
+| `pnpm infra:logs`          | Follow PostgreSQL logs                                             |
+| `pnpm db:generate`         | Generate reviewed Drizzle SQL from the technical schema            |
+| `pnpm db:migrate`          | Apply committed Drizzle migrations                                 |
+| `pnpm db:seed:development` | Idempotently seed synthetic local identities                       |
+| `pnpm db:check`            | Run a sanitized database connectivity probe                        |
 
 In pnpm 11, bare `pnpm ci` is a package-manager alias for frozen dependency installation. Use
 `pnpm run ci` for Bastion's verification suite. GitHub Actions explicitly uses
@@ -97,10 +116,13 @@ Local infrastructure runs PostgreSQL `18.4-alpine` only, bound to loopback with 
 Ordinary `infra:down` does not delete data. Redis, BullMQ, Kafka, pgAdmin, and real payment services
 are absent.
 
-`packages/db` contains one generated `system_migration_probe` table solely to prove Drizzle migration
-generation/application. It is not a Bastion domain entity. Inspect generated SQL before applying it;
-never edit an applied migration. The initial migration is additive and requires no backfill. If it
-must be removed, create a new reviewed migration rather than rewriting history.
+`packages/db` retains the Phase 1 `system_migration_probe` table and the reviewed Checkpoint 2A
+schema for users, organizations, memberships, environments, sessions, and minimal audit events.
+Migration `0002` adds only the tenant-qualified, case-insensitive environment display-name index
+required by Checkpoint 2B.
+Inspect generated SQL before applying it and never edit an applied migration. Migration `0001` is
+additive and requires no backfill; rollback is a new reviewed migration after backing up any data,
+not an edit to migration history.
 
 PostgreSQL integration tests reject non-loopback URLs locally. CI must explicitly set `BASTION_CI=true`
 and uses synthetic workflow credentials.
@@ -122,6 +144,7 @@ For the complete local suite:
 ```bash
 pnpm infra:up
 pnpm db:migrate
+pnpm db:seed:development
 pnpm db:check
 pnpm test:integration
 pnpm run ci
@@ -149,6 +172,6 @@ pnpm run ci
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 2 requires a separate explicit task. Do not implement users, organizations, authentication,
-RBAC, agents, keys, policies, authorization decisions, approvals, auditing, SDK behavior, or the demo
-agent as incidental follow-up work.
+Checkpoint 2B is the end of the implemented Phase 2 scope. Do not implement agents, keys, policies,
+authorization decisions, approvals, agent activity, the full audit dashboard, SDK behavior, or the
+demo agent as incidental follow-up work.

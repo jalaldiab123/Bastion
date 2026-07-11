@@ -1,7 +1,203 @@
-import { integer, pgTable, timestamp } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  smallint,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
 
-/** Infrastructure-only table used to validate the migration pipeline. */
+import type { SafeAuditMetadata } from '@bastion/audit';
+import {
+  ENVIRONMENT_STATUSES,
+  ENVIRONMENT_TYPES,
+  MEMBERSHIP_ROLES,
+  MEMBERSHIP_STATUSES,
+  ORGANIZATION_STATUSES,
+  USER_STATUSES,
+} from '@bastion/shared';
+
+export const userStatusEnum = pgEnum('user_status', USER_STATUSES);
+export const organizationStatusEnum = pgEnum('organization_status', ORGANIZATION_STATUSES);
+export const membershipRoleEnum = pgEnum('membership_role', MEMBERSHIP_ROLES);
+export const membershipStatusEnum = pgEnum('membership_status', MEMBERSHIP_STATUSES);
+export const environmentTypeEnum = pgEnum('environment_type', ENVIRONMENT_TYPES);
+export const environmentStatusEnum = pgEnum('environment_status', ENVIRONMENT_STATUSES);
+export const auditActorTypeEnum = pgEnum('audit_actor_type', ['anonymous', 'system', 'user']);
+export const auditOutcomeEnum = pgEnum('audit_outcome', ['failure', 'success']);
+
 export const systemMigrationProbe = pgTable('system_migration_probe', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
 });
+
+export const users = pgTable(
+  'users',
+  {
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    displayName: varchar('display_name', { length: 120 }).notNull(),
+    id: uuid('id').primaryKey(),
+    identityProvider: varchar('identity_provider', { length: 32 }).notNull(),
+    identitySubject: varchar('identity_subject', { length: 128 }).notNull(),
+    normalizedEmail: varchar('normalized_email', { length: 320 }).notNull(),
+    status: userStatusEnum('status').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('users_normalized_email_unique').on(table.normalizedEmail),
+    uniqueIndex('users_identity_unique').on(table.identityProvider, table.identitySubject),
+    check(
+      'users_normalized_email_check',
+      sql`${table.normalizedEmail} = lower(btrim(${table.normalizedEmail}))`,
+    ),
+  ],
+);
+
+export const organizations = pgTable(
+  'organizations',
+  {
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    id: uuid('id').primaryKey(),
+    name: varchar('name', { length: 120 }).notNull(),
+    slug: varchar('slug', { length: 63 }).notNull(),
+    status: organizationStatusEnum('status').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('organizations_slug_unique').on(table.slug),
+    check('organizations_slug_check', sql`${table.slug} ~ '^[a-z0-9][a-z0-9-]*[a-z0-9]$'`),
+  ],
+);
+
+export const organizationMemberships = pgTable(
+  'organization_memberships',
+  {
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    id: uuid('id').primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    role: membershipRoleEnum('role').notNull(),
+    status: membershipStatusEnum('status').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    unique('organization_memberships_org_user_unique').on(table.organizationId, table.userId),
+    unique('organization_memberships_org_id_unique').on(table.organizationId, table.id),
+    index('organization_memberships_user_lookup_idx').on(
+      table.userId,
+      table.status,
+      table.organizationId,
+    ),
+    index('organization_memberships_org_role_idx').on(
+      table.organizationId,
+      table.status,
+      table.role,
+    ),
+  ],
+);
+
+export const environments = pgTable(
+  'environments',
+  {
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    id: uuid('id').primaryKey(),
+    key: varchar('key', { length: 63 }).notNull(),
+    name: varchar('name', { length: 120 }).notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    status: environmentStatusEnum('status').notNull(),
+    type: environmentTypeEnum('type').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    unique('environments_org_key_unique').on(table.organizationId, table.key),
+    uniqueIndex('environments_org_name_lower_unique').on(
+      table.organizationId,
+      sql`lower(${table.name})`,
+    ),
+    unique('environments_org_id_unique').on(table.organizationId, table.id),
+    index('environments_org_status_idx').on(table.organizationId, table.status),
+    index('environments_org_type_idx').on(table.organizationId, table.type),
+  ],
+);
+
+export const userSessions = pgTable(
+  'user_sessions',
+  {
+    activeOrganizationId: uuid('active_organization_id').references(() => organizations.id, {
+      onDelete: 'restrict',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    id: uuid('id').primaryKey(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    tokenVerifier: varchar('token_verifier', { length: 64 }).notNull(),
+    verifierVersion: smallint('verifier_version').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    uniqueIndex('user_sessions_verifier_unique').on(table.tokenVerifier),
+    index('user_sessions_user_state_idx').on(table.userId, table.revokedAt, table.expiresAt),
+    index('user_sessions_expires_idx').on(table.expiresAt),
+    index('user_sessions_active_org_idx').on(table.activeOrganizationId),
+    check('user_sessions_verifier_length_check', sql`char_length(${table.tokenVerifier}) = 64`),
+    check('user_sessions_verifier_version_check', sql`${table.verifierVersion} = 1`),
+    foreignKey({
+      columns: [table.activeOrganizationId, table.userId],
+      foreignColumns: [organizationMemberships.organizationId, organizationMemberships.userId],
+      name: 'user_sessions_active_membership_fk',
+    }).onDelete('restrict'),
+  ],
+);
+
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    actorType: auditActorTypeEnum('actor_type').notNull(),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'restrict' }),
+    eventId: uuid('event_id').primaryKey(),
+    eventType: varchar('event_type', { length: 96 }).notNull(),
+    metadata: jsonb('metadata').$type<SafeAuditMetadata>().notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    organizationId: uuid('organization_id').references(() => organizations.id, {
+      onDelete: 'restrict',
+    }),
+    outcome: auditOutcomeEnum('outcome').notNull(),
+    reasonCode: varchar('reason_code', { length: 64 }),
+    requestId: varchar('request_id', { length: 128 }),
+    schemaVersion: smallint('schema_version').notNull(),
+    targetId: uuid('target_id'),
+    targetType: varchar('target_type', { length: 64 }).notNull(),
+  },
+  (table) => [
+    index('audit_events_org_time_idx').on(table.organizationId, table.occurredAt),
+    index('audit_events_actor_time_idx').on(table.actorUserId, table.occurredAt),
+    index('audit_events_type_time_idx').on(table.eventType, table.occurredAt),
+    check('audit_events_schema_version_check', sql`${table.schemaVersion} > 0`),
+  ],
+);

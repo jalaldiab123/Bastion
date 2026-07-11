@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "environments_org_name_lower_unique" ON "environments" USING btree ("organization_id",lower("name"));

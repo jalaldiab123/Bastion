@@ -3,7 +3,14 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  transpilePackages: ['@bastion/config', '@bastion/db', '@bastion/observability'],
+  transpilePackages: [
+    '@bastion/audit',
+    '@bastion/auth',
+    '@bastion/config',
+    '@bastion/db',
+    '@bastion/observability',
+    '@bastion/shared',
+  ],
 };
 
 export default nextConfig;

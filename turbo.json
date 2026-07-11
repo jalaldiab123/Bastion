@@ -5,10 +5,12 @@
   "globalPassThroughEnv": [
     "BASTION_CI",
     "DATABASE_URL",
+    "DEV_AUTH_ENABLED",
     "GATEWAY_HOST",
     "GATEWAY_PORT",
     "LOG_LEVEL",
-    "PORT"
+    "PORT",
+    "WEB_ORIGIN"
   ],
   "tasks": {
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".next/**", "!.next/cache/**"] },

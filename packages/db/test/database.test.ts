@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { checkDatabaseConnection, createDatabase, type QueryExecutor } from '../src/index.js';
+import {
+  checkDatabaseConnection,
+  createDatabase,
+  hasDatabaseErrorCode,
+  type QueryExecutor,
+} from '../src/index.js';
 
 describe('database connectivity helper', () => {
   it('resolves after the probe query succeeds', async () => {
@@ -31,5 +36,17 @@ describe('database connectivity helper', () => {
     expect(onUnexpectedPoolError).toHaveBeenCalledOnce();
     expect(onUnexpectedPoolError).toHaveBeenCalledWith();
     await database.close();
+  });
+
+  it('recognizes a PostgreSQL code through a bounded wrapped cause chain', () => {
+    const postgresError = Object.assign(new Error('private database detail'), { code: '23505' });
+    expect(hasDatabaseErrorCode(new Error('query failed', { cause: postgresError }), '23505')).toBe(
+      true,
+    );
+    expect(hasDatabaseErrorCode(new Error('unrelated'), '23505')).toBe(false);
+
+    const cyclic = new Error('cycle') as Error & { cause?: unknown };
+    cyclic.cause = cyclic;
+    expect(hasDatabaseErrorCode(cyclic, '23505')).toBe(false);
   });
 });
