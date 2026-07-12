@@ -264,8 +264,8 @@ export async function listPolicyVersions(
     const versions = await transaction
       .select({
         createdAt: policyVersions.createdAt,
-        document: policyVersions.document,
-        documentHash: policyVersions.documentHash,
+        document: sql<PolicyDocument | null>`case when ${policyVersions.status} = 'published' then ${policyVersions.document} else null end`,
+        documentHash: sql<Buffer | null>`case when ${policyVersions.status} = 'published' then ${policyVersions.documentHash} else null end`,
         draftRevision: policyVersions.draftRevision,
         id: policyVersions.id,
         publishedAt: policyVersions.publishedAt,
@@ -282,7 +282,6 @@ export async function listPolicyVersions(
       )
       .orderBy(desc(policyVersions.versionNumber), desc(policyVersions.id));
     return versions.map(({ documentHash: hash, ...version }) => {
-      assertDocumentIntegrity(version.document, hash);
       if (version.status === 'draft') {
         return {
           createdAt: version.createdAt,
@@ -294,7 +293,20 @@ export async function listPolicyVersions(
           versionNumber: version.versionNumber,
         };
       }
-      return version;
+      if (version.document === null || hash === null) {
+        throw new Error('Published policy document is unavailable');
+      }
+      assertDocumentIntegrity(version.document, hash);
+      return {
+        createdAt: version.createdAt,
+        document: version.document,
+        draftRevision: version.draftRevision,
+        id: version.id,
+        publishedAt: version.publishedAt,
+        status: version.status,
+        updatedAt: version.updatedAt,
+        versionNumber: version.versionNumber,
+      };
     });
   });
 }
@@ -484,7 +496,7 @@ export async function createPolicyDraft(
       const existing = await transaction.execute<{ id: string }>(
         sql`select ${policyVersions.id} as "id" from ${policyVersions} where ${policyVersions.organizationId} = ${organizationId} and ${policyVersions.policyId} = ${policyId} and ${policyVersions.status} = 'draft' for update`,
       );
-      if (existing.rows[0] !== undefined) return existing.rows[0].id;
+      if (existing.rows[0] !== undefined) throw new DomainError('conflict');
       const source =
         policy.activeVersionId === null
           ? { document: EMPTY_POLICY_DOCUMENT, versionNumber: 0 }
