@@ -1,9 +1,9 @@
 # Database foundation
 
 This package contains PostgreSQL/Drizzle connectivity, migration infrastructure, and the Phase 2
-human identity, tenant administration, Phase 3 agent credentials, and Phase 4 policy/version
-persistence boundary. It does not contain runtime authorization requests, decisions, approvals,
-idempotency, or runtime action/audit-domain entities.
+human identity, tenant administration, Phase 3 agent credentials, Phase 4 policy/version
+persistence, and Phase 5 durable authorization boundary. It does not contain approvals, execution,
+status polling, SDK, or agent-action audit entities.
 
 The `system_migration_probe` table exists solely to validate generated migrations in Phase 1. Once
 applied, its migration must not be edited; future changes require a new reviewed migration.
@@ -43,6 +43,14 @@ backfill, uses restrictive tenant-qualified foreign keys, permits one draft per 
 32-byte content digest, and enforces consistent draft/publication metadata. The active-version
 foreign key proves that a selected version belongs to the same tenant and policy. Published
 immutability and published-only activation are enforced by transactionally serialized services.
+
+Migration `0005` adds `authorization_requests`, `authorization_decisions`, and
+`agent_authorization_rate_limits` plus the authorization effect enum. Requests store trusted tenant,
+environment, agent, and credential references; normalized tool/action metadata; and 32-byte hashes.
+Raw attributes and idempotency keys are deliberately not stored. Decisions store bounded matched
+rule and policy-snapshot evidence with a 32-byte snapshot hash. Composite restrictive foreign keys
+prevent cross-tenant reference substitution. Rate-limit buckets are keyed by tenant and credential.
+The migration is additive and has no backfill.
 
 The development seed refuses non-loopback databases without an environment-variable bypass and
 requires development authentication to be enabled. Rerunning it updates synthetic display data but

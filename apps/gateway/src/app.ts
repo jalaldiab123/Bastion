@@ -9,6 +9,8 @@ import type { AgentAuthenticationResult } from '@bastion/db';
 import type { Logger } from '@bastion/observability';
 
 import { createLivenessResponse, createReadinessResponse, GATEWAY_SERVICE } from './health.js';
+import { handleAuthorization, type AuthorizeAgent } from './authorization-http.js';
+import { MAX_AUTHORIZATION_BODY_BYTES } from '@bastion/db';
 
 export const MAX_BODY_BYTES = 1_048_576;
 export const MAX_URL_CHARACTERS = 2_048;
@@ -18,6 +20,7 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
 
 export type BuildServerOptions = Readonly<{
   authenticateAgent: (rawToken: string) => Promise<AgentAuthenticationResult>;
+  authorizeAgent: AuthorizeAgent;
   checkDatabase: () => Promise<void>;
   config: GatewayConfig;
   logger: Logger;
@@ -50,6 +53,12 @@ export function buildServer(options: BuildServerOptions) {
     requestTimeout: REQUEST_TIMEOUT_MILLISECONDS,
     routerOptions: { maxParamLength: 100 },
   });
+  server.removeContentTypeParser('application/json');
+  server.addContentTypeParser(
+    'application/json',
+    { bodyLimit: MAX_AUTHORIZATION_BODY_BYTES, parseAs: 'buffer' },
+    (_request, body, done) => done(null, body),
+  );
 
   server.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
@@ -97,6 +106,21 @@ export function buildServer(options: BuildServerOptions) {
     });
   });
 
+  server.post(
+    '/v1/authorize',
+    { bodyLimit: MAX_AUTHORIZATION_BODY_BYTES },
+    async (request, reply) => handleAuthorization(request, reply, options.authorizeAgent),
+  );
+  server.route({
+    handler: async (request, reply) => {
+      reply.header('allow', 'POST');
+      reply.header('cache-control', 'no-store');
+      await reply.code(405).send(safeErrorBody(request.id, 'error'));
+    },
+    method: ['GET', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'],
+    url: '/v1/authorize',
+  });
+
   server.setNotFoundHandler(async (request, reply) => {
     await reply.code(404).send(safeErrorBody(request.id, 'not_found'));
   });
@@ -106,7 +130,12 @@ export function buildServer(options: BuildServerOptions) {
       { errorName: error instanceof Error ? error.name : 'UnknownError', requestId: request.id },
       'request failed',
     );
-    if (!reply.sent) {
+    if (!reply.sent && request.routeOptions.url === '/v1/authorize') {
+      reply.header('cache-control', 'no-store');
+      await reply
+        .code(400)
+        .send({ error: 'invalid_request', requestId: request.id, schemaVersion: 1 });
+    } else if (!reply.sent) {
       await reply.code(500).send(safeErrorBody(request.id, 'error'));
     }
   });

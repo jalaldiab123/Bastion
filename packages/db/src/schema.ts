@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  boolean,
   customType,
   foreignKey,
   index,
@@ -8,6 +9,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   timestamp,
   unique,
@@ -20,6 +22,7 @@ import type { PgTableExtraConfigValue } from 'drizzle-orm/pg-core';
 import type { SafeAuditMetadata } from '@bastion/audit';
 import type { PolicyDocument } from '@bastion/policy-engine';
 import {
+  AUTHORIZATION_DECISION_EFFECTS,
   ENVIRONMENT_STATUSES,
   ENVIRONMENT_TYPES,
   MEMBERSHIP_ROLES,
@@ -29,6 +32,8 @@ import {
   AGENT_STATUSES,
   POLICY_STATUSES,
   POLICY_VERSION_STATUSES,
+  type AuthorizationMatchedRule,
+  type AuthorizationPolicySnapshotItem,
 } from '@bastion/shared';
 
 export const userStatusEnum = pgEnum('user_status', USER_STATUSES);
@@ -42,6 +47,10 @@ export const auditOutcomeEnum = pgEnum('audit_outcome', ['failure', 'success']);
 export const agentStatusEnum = pgEnum('agent_status', AGENT_STATUSES);
 export const policyStatusEnum = pgEnum('policy_status', POLICY_STATUSES);
 export const policyVersionStatusEnum = pgEnum('policy_version_status', POLICY_VERSION_STATUSES);
+export const authorizationDecisionEffectEnum = pgEnum(
+  'authorization_decision_effect',
+  AUTHORIZATION_DECISION_EFFECTS,
+);
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => 'bytea',
@@ -336,6 +345,11 @@ export const agentCredentials = pgTable(
     verifierVersion: smallint('verifier_version').notNull(),
   },
   (table) => [
+    unique('agent_credentials_org_agent_id_unique').on(
+      table.organizationId,
+      table.agentId,
+      table.id,
+    ),
     foreignKey({
       columns: [table.organizationId, table.agentId],
       foreignColumns: [agents.organizationId, agents.id],
@@ -358,6 +372,173 @@ export const agentCredentials = pgTable(
     check(
       'agent_credentials_revocation_check',
       sql`(${table.revokedAt} is null) = (${table.revokedByUserId} is null)`,
+    ),
+  ],
+);
+
+export const authorizationRequests = pgTable(
+  'authorization_requests',
+  {
+    action: varchar('action', { length: 64 }).notNull(),
+    agentId: uuid('agent_id').notNull(),
+    attributesHash: bytea('attributes_hash').notNull(),
+    credentialId: uuid('credential_id').notNull(),
+    environmentId: uuid('environment_id').notNull(),
+    id: uuid('id').primaryKey(),
+    idempotencyKeyHash: bytea('idempotency_key_hash').notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+    requestHash: bytea('request_hash').notNull(),
+    resourceType: varchar('resource_type', { length: 64 }),
+    schemaVersion: smallint('schema_version').notNull(),
+    tool: varchar('tool', { length: 64 }).notNull(),
+  },
+  (table) => [
+    unique('authorization_requests_org_scope_id_unique').on(
+      table.organizationId,
+      table.environmentId,
+      table.agentId,
+      table.id,
+    ),
+    unique('authorization_requests_org_agent_idempotency_unique').on(
+      table.organizationId,
+      table.agentId,
+      table.idempotencyKeyHash,
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.environmentId],
+      foreignColumns: [environments.organizationId, environments.id],
+      name: 'authorization_requests_environment_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [table.organizationId, table.agentId],
+      foreignColumns: [agents.organizationId, agents.id],
+      name: 'authorization_requests_agent_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [table.organizationId, table.agentId, table.credentialId],
+      foreignColumns: [
+        agentCredentials.organizationId,
+        agentCredentials.agentId,
+        agentCredentials.id,
+      ],
+      name: 'authorization_requests_credential_tenant_fk',
+    }).onDelete('restrict'),
+    index('authorization_requests_org_received_idx').on(
+      table.organizationId,
+      table.receivedAt,
+      table.id,
+    ),
+    index('authorization_requests_org_agent_received_idx').on(
+      table.organizationId,
+      table.agentId,
+      table.receivedAt,
+    ),
+    check('authorization_requests_schema_version_check', sql`${table.schemaVersion} = 1`),
+    check(
+      'authorization_requests_hash_lengths_check',
+      sql`octet_length(${table.idempotencyKeyHash}) = 32 and octet_length(${table.requestHash}) = 32 and octet_length(${table.attributesHash}) = 32`,
+    ),
+    check(
+      'authorization_requests_identifiers_check',
+      sql`${table.tool} ~ '^[a-z][a-z0-9._-]*$' and ${table.action} ~ '^[a-z][a-z0-9._-]*$' and (${table.resourceType} is null or ${table.resourceType} ~ '^[a-z][a-z0-9._-]*$')`,
+    ),
+  ],
+);
+
+export const authorizationDecisions = pgTable(
+  'authorization_decisions',
+  {
+    agentId: uuid('agent_id').notNull(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }).notNull(),
+    defaulted: boolean('defaulted').notNull(),
+    effect: authorizationDecisionEffectEnum('effect').notNull(),
+    engineVersion: varchar('engine_version', { length: 32 }).notNull(),
+    environmentId: uuid('environment_id').notNull(),
+    evaluatedPolicyCount: smallint('evaluated_policy_count').notNull(),
+    evaluationDurationMicroseconds: integer('evaluation_duration_microseconds').notNull(),
+    id: uuid('id').primaryKey(),
+    matchedRuleCount: smallint('matched_rule_count').notNull(),
+    matchedRules: jsonb('matched_rules').$type<readonly AuthorizationMatchedRule[]>().notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    policySnapshot: jsonb('policy_snapshot')
+      .$type<readonly AuthorizationPolicySnapshotItem[]>()
+      .notNull(),
+    policySnapshotHash: bytea('policy_snapshot_hash').notNull(),
+    reasonCode: varchar('reason_code', { length: 64 }).notNull(),
+    requestId: uuid('request_id').notNull(),
+    systemFailure: boolean('system_failure').notNull(),
+  },
+  (table) => [
+    unique('authorization_decisions_request_unique').on(table.requestId),
+    foreignKey({
+      columns: [table.organizationId, table.environmentId, table.agentId, table.requestId],
+      foreignColumns: [
+        authorizationRequests.organizationId,
+        authorizationRequests.environmentId,
+        authorizationRequests.agentId,
+        authorizationRequests.id,
+      ],
+      name: 'authorization_decisions_request_tenant_fk',
+    }).onDelete('restrict'),
+    index('authorization_decisions_org_decided_idx').on(
+      table.organizationId,
+      table.decidedAt,
+      table.id,
+    ),
+    check(
+      'authorization_decisions_snapshot_hash_length_check',
+      sql`octet_length(${table.policySnapshotHash}) = 32`,
+    ),
+    check(
+      'authorization_decisions_counts_check',
+      sql`${table.evaluatedPolicyCount} between 0 and 32 and ${table.matchedRuleCount} between 0 and 1024 and ${table.evaluationDurationMicroseconds} between 0 and 2147483647`,
+    ),
+    check(
+      'authorization_decisions_evidence_arrays_check',
+      sql`jsonb_typeof(${table.policySnapshot}) = 'array' and jsonb_array_length(${table.policySnapshot}) = ${table.evaluatedPolicyCount} and jsonb_typeof(${table.matchedRules}) = 'array' and jsonb_array_length(${table.matchedRules}) = ${table.matchedRuleCount}`,
+    ),
+    check(
+      'authorization_decisions_failure_effect_check',
+      sql`(not ${table.systemFailure} or ${table.effect} = 'deny') and (not ${table.defaulted} or (${table.effect} = 'deny' and not ${table.systemFailure}))`,
+    ),
+    check(
+      'authorization_decisions_reason_code_check',
+      sql`${table.reasonCode} ~ '^[A-Z][A-Z0-9_]{2,63}$'`,
+    ),
+  ],
+);
+
+export const agentAuthorizationRateLimits = pgTable(
+  'agent_authorization_rate_limits',
+  {
+    agentId: uuid('agent_id').notNull(),
+    credentialId: uuid('credential_id').notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    requestCount: smallint('request_count').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.credentialId] }),
+    foreignKey({
+      columns: [table.organizationId, table.agentId, table.credentialId],
+      foreignColumns: [
+        agentCredentials.organizationId,
+        agentCredentials.agentId,
+        agentCredentials.id,
+      ],
+      name: 'agent_authorization_rate_limits_credential_tenant_fk',
+    }).onDelete('restrict'),
+    check(
+      'agent_authorization_rate_limits_request_count_check',
+      sql`${table.requestCount} between 1 and 1000`,
     ),
   ],
 );

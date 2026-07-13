@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify Phase 4 policy foundation
+    name: Verify Phase 5 authorization foundation
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -32,6 +32,8 @@ jobs:
       DEV_AUTH_ENABLED: 'true'
       GATEWAY_HOST: 127.0.0.1
       GATEWAY_PORT: '3001'
+      AUTHORIZATION_RATE_LIMIT_REQUESTS: '60'
+      AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS: '60'
       LOG_LEVEL: silent
       NODE_ENV: test
       PORT: '3000'

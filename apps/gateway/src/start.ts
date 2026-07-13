@@ -1,5 +1,5 @@
 import { ConfigurationError, parseDatabaseConfig, parseGatewayConfig } from '@bastion/config';
-import { authenticateAgentCredential, createDatabase } from '@bastion/db';
+import { authenticateAgentCredential, authorizeAgentAction, createDatabase } from '@bastion/db';
 import { createLogger } from '@bastion/observability';
 
 import { buildServer } from './app.js';
@@ -16,6 +16,11 @@ async function main(): Promise<void> {
   });
   const server = buildServer({
     authenticateAgent: (rawToken) => authenticateAgentCredential(database, rawToken),
+    authorizeAgent: ({ body, idempotencyKey, rawToken }) =>
+      authorizeAgentAction(database, rawToken, idempotencyKey, body, {
+        maximumRequests: config.authorizationRateLimitRequests,
+        windowSeconds: config.authorizationRateLimitWindowSeconds,
+      }),
     checkDatabase: database.check,
     config,
     logger,

@@ -29,6 +29,7 @@ export const CONTROL_PLANE_PERMISSIONS = [
   'policy_versions:manage',
   'policies:change_status',
   'policies:simulate',
+  'authorization_decisions:view',
 ] as const;
 
 export type ControlPlanePermission = (typeof CONTROL_PLANE_PERMISSIONS)[number];
@@ -41,6 +42,7 @@ const BASIC_READ_PERMISSIONS = [
   'agents:view',
   'policies:view',
   'policy_versions:view',
+  'authorization_decisions:view',
 ] as const satisfies readonly ControlPlanePermission[];
 
 export const ROLE_PERMISSIONS = Object.freeze({

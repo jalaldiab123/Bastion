@@ -7,6 +7,7 @@ import {
   AGENT_CREDENTIAL_SECRET_BYTES,
   AGENT_CREDENTIAL_TOKEN_CHARACTERS,
   hashAgentCredential,
+  idempotencyKeyFromRawHeaders,
   issueAgentCredentialToken,
   parseAgentCredential,
   verifyAgentCredentialHash,
@@ -24,6 +25,18 @@ describe('agent credential primitives', () => {
     expect(issued.verifier).toEqual(hashAgentCredential(issued.rawToken));
     expect(issued.verifier).toHaveLength(32);
     expect(issued.rawToken).not.toContain(issued.verifier.toString('hex'));
+  });
+
+  it('accepts exactly one bounded canonical idempotency key', () => {
+    const key = 'request-key-0001';
+    expect(idempotencyKeyFromRawHeaders(['Idempotency-Key', key])).toBe(key);
+    expect(idempotencyKeyFromRawHeaders([])).toBeNull();
+    expect(idempotencyKeyFromRawHeaders(['Idempotency-Key', 'short'])).toBeNull();
+    expect(idempotencyKeyFromRawHeaders(['Idempotency-Key', 'contains whitespace'])).toBeNull();
+    expect(idempotencyKeyFromRawHeaders(['Idempotency-Key', 'x'.repeat(129)])).toBeNull();
+    expect(
+      idempotencyKeyFromRawHeaders(['Idempotency-Key', key, 'idempotency-key', 'request-key-0002']),
+    ).toBeNull();
   });
 
   it.each([

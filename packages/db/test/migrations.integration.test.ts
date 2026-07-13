@@ -24,11 +24,11 @@ async function waitForDatabaseConnectionsToClose(admin: Pool, databaseName: stri
 }
 
 describe('reviewed migration chain', () => {
-  it('applies 0000 through 0004 to a disposable local database and cleans it up', async () => {
+  it('applies 0000 through 0005 to a disposable local database and cleans it up', async () => {
     const sourceUrl = parseDatabaseConfig(process.env).databaseUrl;
     assertLocalDatabaseUrl(sourceUrl, 'Migration integration test');
-    const databaseName = `bastion_phase4_${randomUUID().replaceAll('-', '_')}`;
-    if (!/^bastion_phase4_[a-z0-9_]+$/u.test(databaseName)) {
+    const databaseName = `bastion_phase5_${randomUUID().replaceAll('-', '_')}`;
+    if (!/^bastion_phase5_[a-z0-9_]+$/u.test(databaseName)) {
       throw new Error('Unsafe temporary database name');
     }
     const adminUrl = new URL(sourceUrl);
@@ -50,9 +50,12 @@ describe('reviewed migration chain', () => {
         `select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
       );
       expect(tables.rows.map((row) => row.table_name)).toEqual([
+        'agent_authorization_rate_limits',
         'agent_credentials',
         'agents',
         'audit_events',
+        'authorization_decisions',
+        'authorization_requests',
         'environments',
         'organization_memberships',
         'organizations',
@@ -63,7 +66,7 @@ describe('reviewed migration chain', () => {
         'users',
       ]);
       const constraints = await target.query<{ constraint_name: string }>(
-        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions')`,
+        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions', 'authorization_requests', 'authorization_decisions', 'agent_authorization_rate_limits')`,
       );
       const names = new Set(constraints.rows.map((row) => row.constraint_name));
       expect(names).toContain('agents_environment_tenant_fk');
@@ -73,6 +76,11 @@ describe('reviewed migration chain', () => {
       expect(names).toContain('policies_active_version_tenant_fk');
       expect(names).toContain('policy_versions_policy_tenant_fk');
       expect(names).toContain('policy_versions_document_hash_length_check');
+      expect(names).toContain('authorization_requests_org_agent_idempotency_unique');
+      expect(names).toContain('authorization_requests_credential_tenant_fk');
+      expect(names).toContain('authorization_decisions_request_tenant_fk');
+      expect(names).toContain('authorization_decisions_snapshot_hash_length_check');
+      expect(names).toContain('agent_authorization_rate_limits_credential_tenant_fk');
     } finally {
       try {
         await target?.end();

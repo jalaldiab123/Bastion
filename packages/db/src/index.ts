@@ -55,5 +55,19 @@ export * from './environments.js';
 export * from './members.js';
 export * from './organization-admin.js';
 export * from './policies.js';
+export {
+  authorizationAttributesHash,
+  authorizationPolicySnapshotHash,
+  authorizationRequestHash,
+  authorizeAgentAction,
+  IncompletePolicySnapshotError,
+  MAX_AUTHORIZATION_BODY_BYTES,
+  MAX_AUTHORIZATION_MATCHED_RULES,
+  parseAuthorizationRequestBody,
+  validateAuthorizationRequest,
+  type AuthorizationOperationResult,
+  type AuthorizationRateLimitConfig,
+} from './authorization.js';
+export * from './authorization-read.js';
 export * from './schema.js';
 export * from './seed-development.js';
