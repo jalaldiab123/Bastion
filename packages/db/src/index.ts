@@ -55,6 +55,7 @@ export * from './environments.js';
 export * from './members.js';
 export * from './organization-admin.js';
 export * from './policies.js';
+export * from './approvals.js';
 export {
   authorizationAttributesHash,
   authorizationPolicySnapshotHash,
@@ -66,6 +67,7 @@ export {
   parseAuthorizationRequestBody,
   validateAuthorizationRequest,
   type AuthorizationOperationResult,
+  type ApprovalCreationConfig,
   type AuthorizationRateLimitConfig,
 } from './authorization.js';
 export * from './authorization-read.js';

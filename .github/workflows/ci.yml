@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify Phase 5 authorization foundation
+    name: Verify Phase 6 approval foundation
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -34,6 +34,10 @@ jobs:
       GATEWAY_PORT: '3001'
       AUTHORIZATION_RATE_LIMIT_REQUESTS: '60'
       AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS: '60'
+      APPROVAL_PENDING_TTL_SECONDS: '3600'
+      APPROVAL_VALIDITY_TTL_SECONDS: '900'
+      APPROVAL_STATUS_RATE_LIMIT_REQUESTS: '120'
+      APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS: '60'
       LOG_LEVEL: silent
       NODE_ENV: test
       PORT: '3000'

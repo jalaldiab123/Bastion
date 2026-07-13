@@ -43,6 +43,13 @@
       "when": 1783846919579,
       "tag": "0005_spotty_hulk",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1783942968581,
+      "tag": "0006_material_mandroid",
+      "breakpoints": true
     }
   ]
 }

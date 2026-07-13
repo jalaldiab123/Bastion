@@ -23,6 +23,9 @@ describe('gateway PostgreSQL readiness integration', () => {
       authorizeAgent: async () => ({ status: 'unauthenticated' }),
       checkDatabase: database.check,
       config: Object.freeze({
+        approvalPendingTtlSeconds: 3_600,
+        approvalStatusRateLimitRequests: 120,
+        approvalStatusRateLimitWindowSeconds: 60,
         authorizationRateLimitRequests: 60,
         authorizationRateLimitWindowSeconds: 60,
         environment: 'test',
@@ -30,6 +33,7 @@ describe('gateway PostgreSQL readiness integration', () => {
         logLevel: 'silent',
         port: 3001,
       }),
+      getApprovalStatus: async () => ({ status: 'not_found' }),
       logger: createLogger({ environment: 'test', level: 'silent', service: 'gateway-test' }),
     });
 

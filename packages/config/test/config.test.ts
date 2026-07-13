@@ -8,6 +8,10 @@ import {
 } from '../src/index.js';
 
 const validEnvironment: NodeJS.ProcessEnv = {
+  APPROVAL_PENDING_TTL_SECONDS: '3600',
+  APPROVAL_STATUS_RATE_LIMIT_REQUESTS: '120',
+  APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS: '60',
+  APPROVAL_VALIDITY_TTL_SECONDS: '900',
   DATABASE_URL: 'postgresql://local_user:local_password@127.0.0.1:5432/bastion_dev',
   DEV_AUTH_ENABLED: 'true',
   GATEWAY_HOST: '127.0.0.1',
@@ -24,6 +28,7 @@ describe('configuration parsing', () => {
     const gateway = parseGatewayConfig(validEnvironment);
 
     expect(web).toEqual({
+      approvalValidityTtlSeconds: 900,
       developmentAuthEnabled: true,
       environment: 'development',
       logLevel: 'info',
@@ -31,6 +36,9 @@ describe('configuration parsing', () => {
       port: 3000,
     });
     expect(gateway).toEqual({
+      approvalPendingTtlSeconds: 3600,
+      approvalStatusRateLimitRequests: 120,
+      approvalStatusRateLimitWindowSeconds: 60,
       authorizationRateLimitRequests: 60,
       authorizationRateLimitWindowSeconds: 60,
       environment: 'development',
@@ -58,6 +66,30 @@ describe('configuration parsing', () => {
     ).toThrow(ConfigurationError);
     expect(() =>
       parseGatewayConfig({ ...validEnvironment, AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS: '3601' }),
+    ).toThrow(ConfigurationError);
+  });
+
+  it('validates bounded approval lifecycle and polling configuration', () => {
+    expect(
+      parseGatewayConfig({
+        ...validEnvironment,
+        APPROVAL_PENDING_TTL_SECONDS: '300',
+        APPROVAL_STATUS_RATE_LIMIT_REQUESTS: '7',
+        APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS: '30',
+      }),
+    ).toMatchObject({
+      approvalPendingTtlSeconds: 300,
+      approvalStatusRateLimitRequests: 7,
+      approvalStatusRateLimitWindowSeconds: 30,
+    });
+    expect(
+      parseWebConfig({ ...validEnvironment, APPROVAL_VALIDITY_TTL_SECONDS: '60' }),
+    ).toMatchObject({ approvalValidityTtlSeconds: 60 });
+    expect(() =>
+      parseGatewayConfig({ ...validEnvironment, APPROVAL_PENDING_TTL_SECONDS: '299' }),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseWebConfig({ ...validEnvironment, APPROVAL_VALIDITY_TTL_SECONDS: '86401' }),
     ).toThrow(ConfigurationError);
   });
 

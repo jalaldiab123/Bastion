@@ -1,5 +1,10 @@
 import { ConfigurationError, parseDatabaseConfig, parseGatewayConfig } from '@bastion/config';
-import { authenticateAgentCredential, authorizeAgentAction, createDatabase } from '@bastion/db';
+import {
+  authenticateAgentCredential,
+  authorizeAgentAction,
+  createDatabase,
+  getAgentApprovalStatus,
+} from '@bastion/db';
 import { createLogger } from '@bastion/observability';
 
 import { buildServer } from './app.js';
@@ -17,12 +22,24 @@ async function main(): Promise<void> {
   const server = buildServer({
     authenticateAgent: (rawToken) => authenticateAgentCredential(database, rawToken),
     authorizeAgent: ({ body, idempotencyKey, rawToken }) =>
-      authorizeAgentAction(database, rawToken, idempotencyKey, body, {
-        maximumRequests: config.authorizationRateLimitRequests,
-        windowSeconds: config.authorizationRateLimitWindowSeconds,
-      }),
+      authorizeAgentAction(
+        database,
+        rawToken,
+        idempotencyKey,
+        body,
+        {
+          maximumRequests: config.authorizationRateLimitRequests,
+          windowSeconds: config.authorizationRateLimitWindowSeconds,
+        },
+        { pendingTtlSeconds: config.approvalPendingTtlSeconds },
+      ),
     checkDatabase: database.check,
     config,
+    getApprovalStatus: (approvalRequestId, rawToken) =>
+      getAgentApprovalStatus(database, rawToken, approvalRequestId, {
+        maximumRequests: config.approvalStatusRateLimitRequests,
+        windowSeconds: config.approvalStatusRateLimitWindowSeconds,
+      }),
     logger,
   });
   let shuttingDown = false;

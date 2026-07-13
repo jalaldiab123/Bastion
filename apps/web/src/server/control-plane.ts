@@ -16,11 +16,23 @@ type MutationInput = Readonly<{
 export async function controlPlaneMutation(
   request: NextRequest,
   options: Readonly<{
-    failurePath: '/app' | '/app/agents' | '/app/environments' | '/app/members' | '/app/policies';
+    failurePath:
+      | '/app'
+      | '/app/agents'
+      | '/app/approvals'
+      | '/app/environments'
+      | '/app/members'
+      | '/app/policies';
     maxFormBytes?: number;
     operation: string;
     run: (input: MutationInput) => Promise<void>;
-    successPath: '/app' | '/app/agents' | '/app/environments' | '/app/members' | '/app/policies';
+    successPath:
+      | '/app'
+      | '/app/agents'
+      | '/app/approvals'
+      | '/app/environments'
+      | '/app/members'
+      | '/app/policies';
   }>,
 ): Promise<NextResponse> {
   const runtime = getWebRuntime();

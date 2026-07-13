@@ -24,11 +24,11 @@ async function waitForDatabaseConnectionsToClose(admin: Pool, databaseName: stri
 }
 
 describe('reviewed migration chain', () => {
-  it('applies 0000 through 0005 to a disposable local database and cleans it up', async () => {
+  it('applies 0000 through 0006 to a disposable local database and cleans it up', async () => {
     const sourceUrl = parseDatabaseConfig(process.env).databaseUrl;
     assertLocalDatabaseUrl(sourceUrl, 'Migration integration test');
-    const databaseName = `bastion_phase5_${randomUUID().replaceAll('-', '_')}`;
-    if (!/^bastion_phase5_[a-z0-9_]+$/u.test(databaseName)) {
+    const databaseName = `bastion_phase6_${randomUUID().replaceAll('-', '_')}`;
+    if (!/^bastion_phase6_[a-z0-9_]+$/u.test(databaseName)) {
       throw new Error('Unsafe temporary database name');
     }
     const adminUrl = new URL(sourceUrl);
@@ -50,9 +50,12 @@ describe('reviewed migration chain', () => {
         `select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
       );
       expect(tables.rows.map((row) => row.table_name)).toEqual([
+        'agent_approval_status_rate_limits',
         'agent_authorization_rate_limits',
         'agent_credentials',
         'agents',
+        'approval_requests',
+        'approval_resolutions',
         'audit_events',
         'authorization_decisions',
         'authorization_requests',
@@ -66,7 +69,7 @@ describe('reviewed migration chain', () => {
         'users',
       ]);
       const constraints = await target.query<{ constraint_name: string }>(
-        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions', 'authorization_requests', 'authorization_decisions', 'agent_authorization_rate_limits')`,
+        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions', 'authorization_requests', 'authorization_decisions', 'agent_authorization_rate_limits', 'agent_approval_status_rate_limits', 'approval_requests', 'approval_resolutions')`,
       );
       const names = new Set(constraints.rows.map((row) => row.constraint_name));
       expect(names).toContain('agents_environment_tenant_fk');
@@ -81,6 +84,20 @@ describe('reviewed migration chain', () => {
       expect(names).toContain('authorization_decisions_request_tenant_fk');
       expect(names).toContain('authorization_decisions_snapshot_hash_length_check');
       expect(names).toContain('agent_authorization_rate_limits_credential_tenant_fk');
+      expect(names).toContain('approval_requests_decision_unique');
+      expect(names).toContain('approval_requests_decision_tenant_fk');
+      expect(names).toContain('approval_requests_effect_check');
+      expect(names).toContain('approval_resolutions_request_unique');
+      expect(names).toContain('approval_resolutions_validity_check');
+      expect(names).toContain('agent_approval_status_rate_limits_credential_tenant_fk');
+      const destructive = await target.query<{ delete_rule: string }>(
+        `select rc.delete_rule
+           from information_schema.referential_constraints rc
+          where rc.constraint_schema = 'public'
+            and rc.constraint_name like 'approval_%'`,
+      );
+      expect(destructive.rows.length).toBeGreaterThan(0);
+      expect(destructive.rows.every((row) => row.delete_rule === 'RESTRICT')).toBe(true);
     } finally {
       try {
         await target?.end();

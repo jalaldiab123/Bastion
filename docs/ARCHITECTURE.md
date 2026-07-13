@@ -103,15 +103,24 @@ The planes share packages but not HTTP handlers or authorization assumptions. A 
    unique constraint/transaction.
 5. It loads enabled applicable immutable policy versions by organization, environment, agent, tool, and action.
 6. The pure engine evaluates validated conditions and returns matched policy IDs/versions and effect. Precedence is deny, approval, allow, then default deny.
-7. In Phase 5, one database transaction writes the authorization request and one initial decision
-   with bounded matched-rule and snapshot evidence. It does not store raw attributes, create an
-   approval, or create a runtime audit event. An error rolls back rather than authorizing.
-8. The gateway returns `allow`, `deny`, or `approval_required` plus stable identifiers, engine and
-   policy evidence, and safe reasons. An HTTP/network error is not permission.
-9. For approval, the control plane loads the exact immutable request by trusted organization context, verifies reviewer permission, and shows material fields/digest/policy rationale.
-10. Approval/rejection performs a conditional transaction (`pending` and unexpired), records actor/time/outcome and audit rows, and creates/updates the final decision. Losers in a race observe the already-terminal state.
-11. The authenticated agent polls status. The gateway scopes lookup by organization and agent, verifies request/digest association, and returns the terminal result.
-12. The external agent may execute only an exact final `allow`; it remains responsible for tool-side idempotency and ensuring arguments match the authorized digest.
+7. One database transaction writes the authorization request and initial decision with bounded
+   matched-rule/snapshot evidence. For a new `approval_required` decision, Phase 6 inserts exactly
+   one approval request in that same transaction. It stores no raw attributes and creates no runtime
+   audit event. Any error rolls the transaction back.
+8. The gateway returns response schema version 2 with `allow`, `deny`, or `approval_required`, stable
+   identifiers, safe evidence, and bounded approval metadata where applicable. An HTTP/network error
+   is not permission.
+9. For approval, the control plane loads the exact tenant-qualified request and safe optional context,
+   reloads current session/RBAC state, and presents bounded evidence.
+10. Approval/rejection locks organization, operational resources, request, and existing resolution;
+    obtains fresh PostgreSQL time; and inserts the first immutable resolution only while pending and
+    unexpired. Approvals additionally require an active agent/environment. Race losers receive a
+    safe conflict.
+11. The authenticated agent polls only its own request. Credential verification and current-state
+    locking precede fresh database time and a separate durable poll bucket. The response contains
+    lifecycle state only.
+12. Phase 6 creates no execution authority. Any later external action remains outside Bastion and
+    requires a separately reviewed Phase 7 design.
 
 ## Expected data flows
 
@@ -136,14 +145,14 @@ implementing policy or decision behavior.
 
 ### Runtime flow
 
-Agent key → verifier/status checks → validated and bounded proposal → canonical digest/idempotency → scoped policy versions → pure evaluation → transactional request/initial-decision persistence → three-state response.
+Agent key → verifier/status checks → validated and bounded proposal → canonical digest/idempotency → scoped policy versions → pure evaluation → transactional request/initial-decision/conditional-approval persistence → three-state response → scoped lifecycle polling.
 
-Phase 5 implements this flow through the initial three-state response. Approval creation, final
-status polling, and external execution remain later milestones.
+Phase 5 implements the durable initial decision. Phase 6 adds atomic approval creation and
+agent-qualified lifecycle polling. External execution remains a later milestone.
 
 ### Approval flow
 
-Authorized reviewer → scoped pending request → immutable proposal display → conditional terminal transition → final decision + audit event → agent status poll.
+Authorized reviewer → scoped pending request → immutable safe evidence/context display → insert-only human resolution → derived lifecycle state → agent status poll.
 
 No raw credential or authorization header enters action data, audit metadata, logs, or traces. Sensitive invoice descriptions/classification data require explicit field minimization and display/access policy during implementation.
 
@@ -151,22 +160,24 @@ No raw credential or authorization header enters action data, audit metadata, lo
 
 No migrations are created in Phase 0. All tenant-owned tables include `organization_id`; IDs use non-sequential opaque values, but opacity is not authorization. Timestamps are server-generated UTC. Security state changes use transactions and tenant-qualified uniqueness/foreign keys where practical.
 
-| Entity                            | Purpose and important fields                                                                                                                  | Relationships / constraints                                                                                                    |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `users`                           | Human identity (`id`, IdP subject/provider, display metadata, status, timestamps)                                                             | Identity unique by issuer + subject; no global role                                                                            |
-| `user_sessions`                   | Opaque human-session lookup ID, token verifier/version, user, active organization, expiry/revocation/last-use timestamps                      | Raw token absent; active organization must correspond to the same user's membership; user status is rechecked on every request |
-| `organizations`                   | Tenant root (`id`, name/slug, status, timestamps)                                                                                             | Owns all tenant resources                                                                                                      |
-| `organization_memberships`        | Human membership and role (`organization_id`, `user_id`, role, status)                                                                        | Unique org + user; references both; changes audited                                                                            |
-| `environments`                    | Isolation/scope such as sandbox (`id`, `organization_id`, name, kind, status)                                                                 | Unique org + name; agents/policies/requests reference tenant-consistent environment                                            |
-| `agents`                          | Registered workload (`id`, `organization_id`, `environment_id`, name, status)                                                                 | Unique within tenant/environment; owns keys and requests                                                                       |
-| `agent_credentials`               | Non-secret credential ID, fixed verifier version/digest, agent/org IDs, expiry, last-used and revocation metadata                             | Raw secret absent; multiple credentials support rotation; lookup ID never bypasses org/agent/environment validation            |
-| `policies`                        | Stable policy identity, organization scope, name/status/target metadata                                                                       | Has many immutable versions; active version pointer/change audited                                                             |
-| `policy_versions`                 | Immutable language version, normalized definition, content digest, author/time/version number                                                 | Unique policy + version; no in-place edits; referenced by evaluation evidence/join table if needed                             |
-| `authorization_requests`          | Immutable digest/schema version, organization/environment/agent/credential, normalized tool/action/resource, received time, attributes digest | One logical request per organization + agent + idempotency digest; raw attributes and raw key absent                           |
-| `authorization_decisions`         | Initial effect, safe reason code, engine version, decided time, bounded matched rules and policy snapshot                                     | Exactly one initial decision per request in Phase 5; approval/final transition design remains Phase 6                          |
-| `approval_requests`               | Pending/approved/rejected/expired state, request/digest binding, required permission, expiry, resolver/time/version                           | At most one active request per decision request; conditional transition prevents reuse/races                                   |
-| `audit_events`                    | Append-only-oriented schema-versioned event with org, event ID/type/time, actor/subject, correlation, safe metadata/digests                   | No update/delete application path; inserted transactionally with business state; integrity/archival hardening later            |
-| `agent_authorization_rate_limits` | Credential-scoped fixed-window count and timestamps                                                                                           | Unique organization + credential; database-serialized initial abuse limit                                                      |
+| Entity                              | Purpose and important fields                                                                                                                  | Relationships / constraints                                                                                                    |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `users`                             | Human identity (`id`, IdP subject/provider, display metadata, status, timestamps)                                                             | Identity unique by issuer + subject; no global role                                                                            |
+| `user_sessions`                     | Opaque human-session lookup ID, token verifier/version, user, active organization, expiry/revocation/last-use timestamps                      | Raw token absent; active organization must correspond to the same user's membership; user status is rechecked on every request |
+| `organizations`                     | Tenant root (`id`, name/slug, status, timestamps)                                                                                             | Owns all tenant resources                                                                                                      |
+| `organization_memberships`          | Human membership and role (`organization_id`, `user_id`, role, status)                                                                        | Unique org + user; references both; changes audited                                                                            |
+| `environments`                      | Isolation/scope such as sandbox (`id`, `organization_id`, name, kind, status)                                                                 | Unique org + name; agents/policies/requests reference tenant-consistent environment                                            |
+| `agents`                            | Registered workload (`id`, `organization_id`, `environment_id`, name, status)                                                                 | Unique within tenant/environment; owns keys and requests                                                                       |
+| `agent_credentials`                 | Non-secret credential ID, fixed verifier version/digest, agent/org IDs, expiry, last-used and revocation metadata                             | Raw secret absent; multiple credentials support rotation; lookup ID never bypasses org/agent/environment validation            |
+| `policies`                          | Stable policy identity, organization scope, name/status/target metadata                                                                       | Has many immutable versions; active version pointer/change audited                                                             |
+| `policy_versions`                   | Immutable language version, normalized definition, content digest, author/time/version number                                                 | Unique policy + version; no in-place edits; referenced by evaluation evidence/join table if needed                             |
+| `authorization_requests`            | Immutable digest/schema version, organization/environment/agent/credential, normalized tool/action/resource, received time, attributes digest | One logical request per organization + agent + idempotency digest; raw attributes and raw key absent                           |
+| `authorization_decisions`           | Initial effect, safe reason code, engine version, decided time, bounded matched rules and policy snapshot                                     | Exactly one immutable initial decision per request; Phase 6 never rewrites it                                                  |
+| `approval_requests`                 | Decision/request binding, tenant/environment/agent scope, optional bounded context, creation and pending expiry                               | Exactly one per Phase 6 approval-required decision; legacy Phase 5 rows are not backfilled                                     |
+| `approval_resolutions`              | One outcome, resolver user/role snapshot, resolution time, approved-valid-until, optional note                                                | At most one per approval request; inserted only while unresolved and unexpired; never updated                                  |
+| `audit_events`                      | Append-only-oriented schema-versioned event with org, event ID/type/time, actor/subject, correlation, safe metadata/digests                   | No update/delete application path; inserted transactionally with business state; integrity/archival hardening later            |
+| `agent_authorization_rate_limits`   | Credential-scoped fixed-window count and timestamps                                                                                           | Unique organization + credential; database-serialized initial abuse limit                                                      |
+| `agent_approval_status_rate_limits` | Dedicated credential-scoped approval-poll count and timestamps                                                                                | Separate from authorization capacity; consumed only after successful current authentication                                    |
 
 Likely supporting entities include `decision_policy_matches` for exact evaluated/matched version evidence and possibly `outbox_deliveries` only when external asynchronous export is introduced. These are not required to be implemented in the first schema cut.
 
@@ -176,10 +187,10 @@ Key relationship sketch:
 users --< organization_memberships >-- organizations
 organizations --< environments --< agents --< agent_credentials
 organizations --< policies --< policy_versions
-agents --< authorization_requests --1 authorization_decisions
-authorization_requests --0..1 approval_requests (future)
+agents --< authorization_requests --1 authorization_decisions --0..1 approval_requests --0..1 approval_resolutions
 organizations --< audit_events
 agent_credentials --1 agent_authorization_rate_limits
+agent_credentials --1 agent_approval_status_rate_limits
 ```
 
 Row-level security may provide defense in depth later, but application-enforced trusted organization scope and database constraints are mandatory regardless. The trade-offs of RLS, partitioning, audit hashing, and retention require separate ADRs before adoption.
@@ -188,9 +199,10 @@ Row-level security may provide defense in depth later, but application-enforced 
 
 Every meaningful event has `event_id`, `schema_version`, `event_type`, `occurred_at`, actor type/id, subject type/id, correlation/trace/request IDs, outcome/reason code, and an allowlisted metadata object. `organization_id` is mandatory once derived from authenticated context; a pre-authentication failure may omit it and must never copy an untrusted tenant claim into that field. Action payload digests and policy version IDs establish linkage without copying secrets into metadata.
 
-Business writes and administrative audit rows share a transaction. Phase 5 does not create a
+Business writes and administrative audit rows share a transaction. Phase 5/6 do not create a
 per-request runtime audit event; the authorization request and decision rows are its durable runtime
-record, while rejected pre-authentication attempts use redacted operational logs. A correlated
+record, while approval request/resolution rows are the dedicated operational workflow history and
+rejected pre-authentication attempts use redacted operational logs. A correlated
 runtime event catalog and external export remain Milestone 8 work. Future external export uses an
 outbox/at-least-once delivery model with consumer deduplication. Database permissions should deny
 application updates/deletes to audit rows where feasible; archival, integrity chaining/signatures,

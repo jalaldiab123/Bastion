@@ -11,8 +11,11 @@ import type { DomainError } from '@bastion/shared';
 
 import {
   agentAuthorizationRateLimits,
+  agentApprovalStatusRateLimits,
   agentCredentials,
   agents,
+  approvalRequests,
+  approvalResolutions,
   activatePolicyVersion,
   assertLocalDatabaseUrl,
   archivePolicy,
@@ -274,6 +277,12 @@ describe.sequential('Phase 5 authorization gateway persistence', () => {
   afterAll(async () => {
     if (organizationIds.length > 0) {
       await database.db
+        .delete(approvalResolutions)
+        .where(inArray(approvalResolutions.organizationId, organizationIds));
+      await database.db
+        .delete(approvalRequests)
+        .where(inArray(approvalRequests.organizationId, organizationIds));
+      await database.db
         .delete(authorizationDecisions)
         .where(inArray(authorizationDecisions.organizationId, organizationIds));
       await database.db
@@ -282,6 +291,9 @@ describe.sequential('Phase 5 authorization gateway persistence', () => {
       await database.db
         .delete(agentAuthorizationRateLimits)
         .where(inArray(agentAuthorizationRateLimits.organizationId, organizationIds));
+      await database.db
+        .delete(agentApprovalStatusRateLimits)
+        .where(inArray(agentApprovalStatusRateLimits.organizationId, organizationIds));
       await database.db
         .delete(auditEvents)
         .where(inArray(auditEvents.organizationId, organizationIds));

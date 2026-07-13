@@ -6,6 +6,15 @@ const portSchema = z.coerce.number().int().min(1).max(65_535);
 const booleanEnvironmentSchema = z.enum(['true', 'false']).transform((value) => value === 'true');
 const rateLimitRequestsSchema = z.coerce.number().int().min(1).max(1_000).default(60);
 const rateLimitWindowSchema = z.coerce.number().int().min(1).max(3_600).default(60);
+const approvalPendingTtlSchema = z.coerce.number().int().min(300).max(604_800).default(3_600);
+const approvalValidityTtlSchema = z.coerce.number().int().min(60).max(86_400).default(900);
+const approvalStatusRateLimitRequestsSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(1_000)
+  .default(120);
+const approvalStatusRateLimitWindowSchema = z.coerce.number().int().min(1).max(3_600).default(60);
 
 const baseSchema = z.object({
   LOG_LEVEL: logLevelSchema,
@@ -13,12 +22,16 @@ const baseSchema = z.object({
 });
 
 const webSchema = baseSchema.extend({
+  APPROVAL_VALIDITY_TTL_SECONDS: approvalValidityTtlSchema,
   DEV_AUTH_ENABLED: booleanEnvironmentSchema,
   PORT: portSchema,
   WEB_ORIGIN: z.url(),
 });
 
 const gatewaySchema = baseSchema.extend({
+  APPROVAL_PENDING_TTL_SECONDS: approvalPendingTtlSchema,
+  APPROVAL_STATUS_RATE_LIMIT_REQUESTS: approvalStatusRateLimitRequestsSchema,
+  APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS: approvalStatusRateLimitWindowSchema,
   AUTHORIZATION_RATE_LIMIT_REQUESTS: rateLimitRequestsSchema,
   AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS: rateLimitWindowSchema,
   GATEWAY_HOST: z.string().trim().min(1).max(255),
@@ -47,9 +60,17 @@ export type BaseConfig = Readonly<{
 }>;
 
 export type WebConfig = BaseConfig &
-  Readonly<{ developmentAuthEnabled: boolean; origin: string; port: number }>;
+  Readonly<{
+    approvalValidityTtlSeconds: number;
+    developmentAuthEnabled: boolean;
+    origin: string;
+    port: number;
+  }>;
 export type GatewayConfig = BaseConfig &
   Readonly<{
+    approvalPendingTtlSeconds: number;
+    approvalStatusRateLimitRequests: number;
+    approvalStatusRateLimitWindowSeconds: number;
     authorizationRateLimitRequests: number;
     authorizationRateLimitWindowSeconds: number;
     host: string;
@@ -91,6 +112,7 @@ export function parseWebConfig(environment: NodeJS.ProcessEnv): WebConfig {
     throw new ConfigurationError(['WEB_ORIGIN']);
   }
   return Object.freeze({
+    approvalValidityTtlSeconds: values.APPROVAL_VALIDITY_TTL_SECONDS,
     developmentAuthEnabled: values.DEV_AUTH_ENABLED,
     environment: values.NODE_ENV,
     logLevel: values.LOG_LEVEL,
@@ -102,6 +124,9 @@ export function parseWebConfig(environment: NodeJS.ProcessEnv): WebConfig {
 export function parseGatewayConfig(environment: NodeJS.ProcessEnv): GatewayConfig {
   const values = parseWithSchema(gatewaySchema, environment);
   return Object.freeze({
+    approvalPendingTtlSeconds: values.APPROVAL_PENDING_TTL_SECONDS,
+    approvalStatusRateLimitRequests: values.APPROVAL_STATUS_RATE_LIMIT_REQUESTS,
+    approvalStatusRateLimitWindowSeconds: values.APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS,
     authorizationRateLimitRequests: values.AUTHORIZATION_RATE_LIMIT_REQUESTS,
     authorizationRateLimitWindowSeconds: values.AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS,
     environment: values.NODE_ENV,
