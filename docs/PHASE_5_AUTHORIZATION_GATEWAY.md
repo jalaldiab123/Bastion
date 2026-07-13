@@ -1,6 +1,6 @@
 # Phase 5: Runtime Authorization Gateway
 
-**Status:** Implemented and locally validated; uncommitted
+**Status:** Implemented and merged; extended by Phase 6 response schema version 2
 
 ## Scope
 
@@ -50,7 +50,8 @@ organization/environment/agent identity. It intentionally excludes credential id
 after safe credential rotation returns the original decision.
 
 An identical retry returns the original request ID, decision ID, timestamp, effect, reason, engine
-version, matched rules, and snapshot hash with `idempotentReplay: true`; it is never reevaluated.
+version, and matched rules with `idempotentReplay: true`; it is never reevaluated. The snapshot hash
+remains an internal integrity value and is not returned by the Phase 6 response schema.
 Changed content returns a sanitized conflict. The unique reservation ensures concurrent identical
 requests commit one request and one decision.
 
@@ -95,6 +96,10 @@ request artifacts, and closes the listener after the test.
 
 ## Deliberate non-goals
 
-No approvals, approval queue, status API, execution, webhooks, SDK, full payload retention, runtime
+Phase 6 subsequently adds approvals and a status API without changing Phase 5's stored initial
+decision. Historical Phase 5 `approval_required` decisions are intentionally not backfilled; their
+replay fails safely and a new idempotency key is required to enter the Phase 6 lifecycle.
+
+No execution, webhooks, SDK, full payload retention, runtime
 audit event per request, agent action history, analytics, billing, or Phase 6/7 placeholder tables are
 included. The control-plane list is a minimal safe decision view, not the full audit product.

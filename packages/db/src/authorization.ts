@@ -26,6 +26,7 @@ import {
   lockAgentCredentialForAuthorization,
   loadAgentCredentialCandidate,
 } from './agent-authentication.js';
+import { createApprovalRequestForDecision, loadApprovalSummaryForDecision } from './approvals.js';
 import type { DatabaseRuntime } from './index.js';
 import {
   agentAuthorizationRateLimits,
@@ -59,7 +60,10 @@ export class IncompletePolicySnapshotError extends Error {
 type AuthorizationTestHooks = Readonly<{
   afterRequestReserved?: () => Promise<void> | void;
   beforeCommit?: () => Promise<void> | void;
+  beforeApprovalInsert?: () => Promise<void> | void;
 }>;
+
+export type ApprovalCreationConfig = Readonly<{ pendingTtlSeconds: number }>;
 
 export type AuthorizationOperationResult =
   | Readonly<{ status: 'conflict' }>
@@ -167,6 +171,9 @@ export function validateAuthorizationRequest(raw: unknown): AuthorizationRequest
   if (trusted === null) return null;
   return Object.freeze({
     action: trusted.action,
+    ...(parsed.data.approvalContext === undefined
+      ? {}
+      : { approvalContext: Object.freeze({ ...parsed.data.approvalContext }) }),
     attributes: trusted.attributes,
     ...(trusted.resourceType === undefined ? {} : { resourceType: trusted.resourceType }),
     schemaVersion: 1,
@@ -180,6 +187,7 @@ export function authorizationRequestHash(
 ): Buffer {
   return hashJson({
     action: request.action,
+    approvalContext: request.approvalContext ?? null,
     attributes: request.attributes,
     identity: {
       agentId: identity.agentId,
@@ -318,8 +326,10 @@ async function loadStoredDecision(
 function responseFromStored(
   decision: StoredDecision,
   replay: boolean,
+  approval?: AuthorizationDecisionResponse['approval'],
 ): AuthorizationDecisionResponse {
   return Object.freeze({
+    ...(approval === undefined ? {} : { approval }),
     decidedAt: decision.decidedAt.toISOString(),
     decisionId: decision.decisionId,
     defaulted: decision.defaulted,
@@ -327,10 +337,9 @@ function responseFromStored(
     engineVersion: decision.engineVersion,
     idempotentReplay: replay,
     matchedRules: Object.freeze(decision.matchedRules.map((rule) => Object.freeze({ ...rule }))),
-    policySnapshotHash: decision.policySnapshotHash.toString('hex'),
     reasonCode: decision.reasonCode,
     requestId: decision.requestId,
-    schemaVersion: 1,
+    schemaVersion: 2,
     systemFailure: decision.systemFailure,
   });
 }
@@ -455,6 +464,7 @@ async function authorizeAgentActionInternal(
   idempotencyKey: string,
   body: Uint8Array,
   rateLimit: AuthorizationRateLimitConfig,
+  approvalConfig: ApprovalCreationConfig,
   testHooks: AuthorizationTestHooks = {},
 ): Promise<AuthorizationOperationResult> {
   if (
@@ -464,6 +474,9 @@ async function authorizeAgentActionInternal(
     !Number.isInteger(rateLimit.windowSeconds) ||
     rateLimit.windowSeconds < 1 ||
     rateLimit.windowSeconds > 3_600 ||
+    !Number.isInteger(approvalConfig.pendingTtlSeconds) ||
+    approvalConfig.pendingTtlSeconds < 300 ||
+    approvalConfig.pendingTtlSeconds > 604_800 ||
     idempotencyKey.length < 16 ||
     idempotencyKey.length > 128 ||
     !/^[A-Za-z0-9._:-]+$/u.test(idempotencyKey)
@@ -556,7 +569,16 @@ async function authorizeAgentActionInternal(
         identity.agentId,
         existing.id,
       );
-      return { response: responseFromStored(decision, true), status: 'decided' } as const;
+      const approval =
+        decision.effect === 'approval_required'
+          ? await loadApprovalSummaryForDecision(
+              transaction,
+              identity.organizationId,
+              identity.agentId,
+              decision.decisionId,
+            )
+          : undefined;
+      return { response: responseFromStored(decision, true, approval), status: 'decided' } as const;
     }
     await testHooks.afterRequestReserved?.();
 
@@ -594,6 +616,20 @@ async function authorizeAgentActionInternal(
       requestId,
       systemFailure: evaluated.systemFailure,
     });
+    let approval: AuthorizationDecisionResponse['approval'];
+    if (evaluated.evaluation.effect === 'approval_required') {
+      await testHooks.beforeApprovalInsert?.();
+      approval = await createApprovalRequestForDecision(transaction, {
+        agentId: identity.agentId,
+        approvalContext: request.approvalContext,
+        authorizationDecisionId: decisionId,
+        authorizationRequestId: requestId,
+        createdAt: decidedAt,
+        environmentId: identity.environmentId,
+        organizationId: identity.organizationId,
+        pendingTtlSeconds: approvalConfig.pendingTtlSeconds,
+      });
+    }
     await testHooks.beforeCommit?.();
     return {
       response: responseFromStored(
@@ -610,6 +646,7 @@ async function authorizeAgentActionInternal(
           systemFailure: evaluated.systemFailure,
         },
         false,
+        approval,
       ),
       status: 'decided',
     } as const;
@@ -622,8 +659,16 @@ export function authorizeAgentAction(
   idempotencyKey: string,
   body: Uint8Array,
   rateLimit: AuthorizationRateLimitConfig,
+  approvalConfig: ApprovalCreationConfig = { pendingTtlSeconds: 3_600 },
 ): Promise<AuthorizationOperationResult> {
-  return authorizeAgentActionInternal(database, rawToken, idempotencyKey, body, rateLimit);
+  return authorizeAgentActionInternal(
+    database,
+    rawToken,
+    idempotencyKey,
+    body,
+    rateLimit,
+    approvalConfig,
+  );
 }
 
 /** @internal Explicit test-only fault boundary; not exported from the package entry point. */
@@ -634,6 +679,7 @@ export function authorizeAgentActionForTest(
   body: Uint8Array,
   rateLimit: AuthorizationRateLimitConfig,
   testHooks: AuthorizationTestHooks,
+  approvalConfig: ApprovalCreationConfig = { pendingTtlSeconds: 3_600 },
 ): Promise<AuthorizationOperationResult> {
   return authorizeAgentActionInternal(
     database,
@@ -641,6 +687,7 @@ export function authorizeAgentActionForTest(
     idempotencyKey,
     body,
     rateLimit,
+    approvalConfig,
     testHooks,
   );
 }

@@ -1,7 +1,7 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This branch contains the **Phase 5 runtime authorization
+audit platform for enterprise AI agents. This branch contains the **Phase 6 human approval
 foundation**. It is still an unfinished development build, not a production-ready product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
@@ -10,10 +10,11 @@ switching, centralized human RBAC, tenant-scoped member/environment administrati
 protection, environment-bound agent registration, one-time agent credential issuance, gateway
 authentication/revocation, a pure deterministic policy engine, versioned publishing,
 side-effect-free human simulation, durable runtime authorization requests and decisions,
-agent-scoped idempotency, PostgreSQL rate limits, and safe decision evidence views. The human
+agent-scoped idempotency, PostgreSQL rate limits, safe decision evidence views, atomic approval
+requests, immutable human resolutions, and agent-scoped status polling. The human
 identity adapter is for local development only and is rejected by production configuration. Bastion
-does not yet create or resolve approvals, execute actions, provide enterprise identity, expose a
-status-polling API, provide SDK behavior, or provide the invoice demo.
+does not execute actions, issue execution permits, provide enterprise identity, provide SDK
+behavior, or provide the invoice demo.
 
 Nothing in this repository should be represented as secure, compliant, certified, immutable, or
 production-ready. Bastion does not execute customer tools or connect to banks/payment processors.
@@ -87,11 +88,26 @@ documented in `docs/POLICY_LANGUAGE.md`.
 Authenticated agents submit proposed actions to `POST http://127.0.0.1:3001/v1/authorize` with one
 bearer credential, one 16–128 character `Idempotency-Key`, and literal `application/json`. The body
 is limited to 32 KiB and attributes retain the policy engine's 16 KiB and structural bounds. All
-three effects (`allow`, `deny`, and `approval_required`) return HTTP 200 after the request and exact
-decision evidence commit atomically. Invalid credentials return 401, changed-content retries return
+three effects (`allow`, `deny`, and `approval_required`) return response schema version 2 after the
+request and exact decision evidence commit atomically. Request schema version 1 remains accepted.
+An `approval_required` result includes a bounded approval object, and its approval request commits in
+the same transaction. Invalid credentials return 401, changed-content retries return
 409, rate limiting returns 429, and persistence failure returns 503. Every response is `no-store`;
-any non-200 result must be treated as not authorized. An `approval_required` result does not create
-an approval in Phase 5.
+any non-200 result must be treated as not authorized. Pre-Phase 6 approval-required decisions have no
+approval request: replay returns a sanitized service-unavailable response and never manufactures a
+workflow. A new authorization attempt with a new idempotency key is required.
+
+`/app/approvals` and `/app/approvals/[approvalRequestId]` provide the bounded, tenant-scoped human
+review queue. Owner, admin, security-admin, and operator roles can approve or reject one pending,
+unexpired request; viewer can inspect but cannot resolve. Resolutions are insert-only and derive
+their role snapshot and time from current PostgreSQL state. Approval context is optional, flat,
+strictly bounded display-only data and is never used by policy evaluation or returned to agents.
+
+Agents retrieve only their own lifecycle state with
+`GET http://127.0.0.1:3001/v1/approval-requests/:approvalRequestId`. The endpoint uses a separate
+PostgreSQL polling bucket and returns `pending`, `approved`, `rejected`, or `expired`. Approval is
+informational workflow state only: no response is an execution token, permit, bearer grant, or tool
+invocation authority.
 
 `/app/authorization-decisions` is a tenant-scoped, read-only view of safe decision metadata and
 bounded policy evidence. It never renders raw attributes, credential material, policy documents, or
@@ -115,6 +131,10 @@ request/connection timeouts. `AUTHORIZATION_RATE_LIMIT_REQUESTS` and
 `AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS` configure the PostgreSQL-backed per-credential fixed
 window (development defaults: 60 requests per 60 seconds). These are initial settings, not measured
 production capacity.
+
+`APPROVAL_PENDING_TTL_SECONDS`, `APPROVAL_VALIDITY_TTL_SECONDS`,
+`APPROVAL_STATUS_RATE_LIMIT_REQUESTS`, and `APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS` configure the
+bounded pending lifetime, approved-state lifetime, and the dedicated credential polling bucket.
 
 ## Commands
 
@@ -156,6 +176,10 @@ policy-version persistence, constraints, indexes, and tenant-qualified relations
 Migration `0005` adds authorization requests, decisions, and per-credential rate-limit buckets. It
 stores hashes and bounded decision evidence, not raw attributes or idempotency keys; all foreign keys
 are restrictive and tenant-qualified.
+Migration `0006` adds approval requests, immutable resolutions, and a separate agent polling
+rate-limit table. It adds no historical backfill: Phase 5 approval-required decisions remain legacy
+records without workflows. It also adds a tenant-qualified decision reference proving an approval
+request can reference only an `approval_required` decision. Foreign keys are restrictive.
 Inspect generated SQL before applying it and never edit an applied migration. Migration `0001` is
 additive and requires no backfill; rollback is a new reviewed migration after backing up any data,
 not an edit to migration history.
@@ -218,9 +242,10 @@ It binds only an ephemeral loopback port and uses synthetic, non-retained reques
 - [Phase 3 agent identity](docs/PHASE_3_AGENT_IDENTITY.md)
 - [Phase 4 policy engine](docs/PHASE_4_POLICY_ENGINE.md)
 - [Phase 5 authorization gateway](docs/PHASE_5_AUTHORIZATION_GATEWAY.md)
+- [Phase 6 human approvals](docs/PHASE_6_HUMAN_APPROVALS.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 5 ends at durable initial authorization decisions and safe human reads. Do not implement
-approval records or review, status polling, execution, agent action timelines, SDK behavior, or the
-demo agent as incidental follow-up work.
+Phase 6 ends at durable human workflow state and scoped lifecycle polling. Do not implement execution
+authority, execution reporting, tool invocation, agent action timelines, SDK behavior, or the demo
+agent as incidental follow-up work.

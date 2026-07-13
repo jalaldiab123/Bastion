@@ -10,6 +10,8 @@ export const AGENT_STATUSES = ['active', 'disabled'] as const;
 export const POLICY_STATUSES = ['active', 'archived'] as const;
 export const POLICY_VERSION_STATUSES = ['draft', 'published'] as const;
 export const AUTHORIZATION_DECISION_EFFECTS = ['allow', 'deny', 'approval_required'] as const;
+export const APPROVAL_EFFECTIVE_STATUSES = ['pending', 'approved', 'rejected', 'expired'] as const;
+export const APPROVAL_RESOLUTION_OUTCOMES = ['approved', 'rejected'] as const;
 
 export type UserStatus = (typeof USER_STATUSES)[number];
 export type OrganizationStatus = (typeof ORGANIZATION_STATUSES)[number];
@@ -21,6 +23,8 @@ export type AgentStatus = (typeof AGENT_STATUSES)[number];
 export type PolicyStatus = (typeof POLICY_STATUSES)[number];
 export type PolicyVersionStatus = (typeof POLICY_VERSION_STATUSES)[number];
 export type AuthorizationDecisionEffect = (typeof AUTHORIZATION_DECISION_EFFECTS)[number];
+export type ApprovalEffectiveStatus = (typeof APPROVAL_EFFECTIVE_STATUSES)[number];
+export type ApprovalResolutionOutcome = (typeof APPROVAL_RESOLUTION_OUTCOMES)[number];
 
 function containsAsciiControlCharacter(value: string): boolean {
   for (const character of value) {
@@ -199,8 +203,47 @@ export const authorizationIdentifierSchema = z
   .min(1)
   .max(64)
   .regex(/^[a-z][a-z0-9._-]*$/u);
+export const approvalContextSchema = z
+  .record(
+    z
+      .string()
+      .min(1)
+      .max(64)
+      .refine(
+        (value) =>
+          !containsAsciiControlCharacter(value) &&
+          value !== '__proto__' &&
+          value !== 'constructor' &&
+          value !== 'prototype',
+        'invalid approval context key',
+      ),
+    z.union([
+      z
+        .string()
+        .max(256)
+        .refine((value) => !containsAsciiControlCharacter(value), 'invalid approval context value'),
+      z.boolean(),
+      z.number().finite().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+      z.null(),
+    ]),
+  )
+  .superRefine((value, context) => {
+    const keys = Object.keys(value);
+    if (keys.length > 16) {
+      context.addIssue({ code: 'custom', message: 'approval context has too many properties' });
+    }
+    const canonical = `{${keys
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${JSON.stringify(value[key])}`)
+      .join(',')}}`;
+    if (Buffer.byteLength(canonical, 'utf8') > 4 * 1_024) {
+      context.addIssue({ code: 'custom', message: 'approval context is oversized' });
+    }
+  });
+
 export const authorizationRequestSchema = z.strictObject({
   action: authorizationIdentifierSchema,
+  approvalContext: approvalContextSchema.optional(),
   attributes: z.record(z.string(), z.unknown()).default({}),
   resourceType: authorizationIdentifierSchema.optional(),
   schemaVersion: z.literal(1),
@@ -209,6 +252,7 @@ export const authorizationRequestSchema = z.strictObject({
 export const authorizationDecisionPageSchema = z.coerce.number().int().min(1).max(100).default(1);
 
 export type AuthorizationRequestInput = z.infer<typeof authorizationRequestSchema>;
+export type ApprovalContext = NonNullable<AuthorizationRequestInput['approvalContext']>;
 const authorizationEvidenceHashSchema = z.string().regex(/^[a-f0-9]{64}$/u);
 const authorizationReasonCodeSchema = z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/u);
 export const authorizationPolicySnapshotItemSchema = z.strictObject({
@@ -234,7 +278,15 @@ export const authorizationMatchedRulesSchema = z.array(authorizationMatchedRuleS
 
 export type AuthorizationPolicySnapshotItem = z.infer<typeof authorizationPolicySnapshotItemSchema>;
 export type AuthorizationMatchedRule = z.infer<typeof authorizationMatchedRuleSchema>;
+export type AuthorizationResponseApproval = Readonly<{
+  approvalRequestId: string;
+  expiresAt: string | null;
+  status: ApprovalEffectiveStatus;
+  statusPath: string;
+}>;
+
 export type AuthorizationDecisionResponse = Readonly<{
+  approval?: AuthorizationResponseApproval;
   decidedAt: string;
   decisionId: string;
   defaulted: boolean;
@@ -242,12 +294,34 @@ export type AuthorizationDecisionResponse = Readonly<{
   engineVersion: string;
   idempotentReplay: boolean;
   matchedRules: readonly AuthorizationMatchedRule[];
-  policySnapshotHash: string;
   reasonCode: string;
   requestId: string;
-  schemaVersion: 1;
+  schemaVersion: 2;
   systemFailure: boolean;
 }>;
+export type ApprovalStatusResponse = Readonly<{
+  approvalRequestId: string;
+  authorizationDecisionId: string;
+  authorizationRequestId: string;
+  createdAt: string;
+  pendingExpiresAt: string;
+  reasonCode?: 'REJECTED_BY_HUMAN';
+  resolvedAt: string | null;
+  schemaVersion: 1;
+  status: ApprovalEffectiveStatus;
+  validUntil: string | null;
+}>;
+export const approvalPageSchema = z.coerce.number().int().min(1).max(100).default(1);
+export const approvalStatusFilterSchema = z.enum(APPROVAL_EFFECTIVE_STATUSES).optional();
+export const approvalResolutionNoteSchema = z.union([
+  z.null(),
+  z
+    .string()
+    .trim()
+    .max(500)
+    .refine((value) => !containsAsciiControlCharacter(value), 'must not contain control characters')
+    .transform((value) => (value.length === 0 ? null : value)),
+]);
 export const activityPageSchema = z.coerce.number().int().min(1).max(100).default(1);
 
 export const DOMAIN_ERROR_CODES = [

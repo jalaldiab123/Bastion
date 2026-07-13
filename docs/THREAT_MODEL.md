@@ -5,8 +5,9 @@
 
 This document records planned and incrementally implemented mitigations, not proof that the system
 is secure. Phase 5 implements strict runtime parsing, durable idempotency, initial decisions,
-bounded evidence, and a database-backed credential rate limit; operational controls and independent
-review remain incomplete.
+bounded evidence, and a database-backed credential rate limit. Phase 6 adds atomic approval
+creation, immutable resolution, expiry, tenant/agent-scoped reads, and a separate polling rate limit;
+operational controls and independent review remain incomplete.
 
 ## Security objectives and assets
 
@@ -76,7 +77,11 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** A caller fabricates an approval API call, resolver identity, or final state without an authorized reviewer.
 - **Affected assets:** Approval integrity, final decisions, audit attribution.
-- **Planned mitigation:** Verified secure human session; CSRF/origin defenses where applicable; centralized server permission; trusted organization scope; conditional database transition; server timestamps/actor identity; same-transaction audit; generic responses.
+- **Planned mitigation:** Verified secure human session; exact-origin and streamed form defenses;
+  centralized `approvals:decide`; current tenant/session/user/membership revalidation; stable lock
+  order; post-lock PostgreSQL time; one insert-only resolution; enum-bounded role snapshot; generic
+  responses. Approval workflow rows are dedicated operational evidence rather than administrative
+  activity events.
 - **Residual risk:** Compromised reviewer/session, server/auth package flaws, or privileged database modification.
 - **Deferred work:** Step-up authentication, separation of duties, cryptographic approval receipts, multi-person approval, independent integrity monitoring.
 
@@ -84,7 +89,10 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** Two reviewers, expiry processing, or retries resolve the same pending request with inconsistent outcomes.
 - **Affected assets:** Approval and final-decision consistency; audit sequence.
-- **Planned mitigation:** Atomic transaction with row/version lock or compare-and-set on `pending` + unexpired state; unique active approval; one terminal transition; deterministic conflict response; events written in the winning transaction; concurrency tests.
+- **Planned mitigation:** Lock organization, operational resources, request, and existing resolution
+  before fresh PostgreSQL time; check pending expiry before inserting; unique one-resolution
+  constraint; deterministic conflict response; no success claim before commit; real lock-barrier
+  concurrency tests.
 - **Residual risk:** Incorrect isolation/transaction boundaries or delayed clients displaying stale state.
 - **Deferred work:** Formal state-machine/property testing and distributed concurrency/load testing; queue-based expiry only if needed.
 
@@ -164,7 +172,11 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** A completed, rejected, expired, superseded, or old-policy approval is reused to obtain or imply permission.
 - **Affected assets:** Final decisions, approval integrity, customer tools.
-- **Planned mitigation:** Explicit state machine and TTL; one conditional terminal transition; status endpoint returns current state; approval binds request digest and captured policy/version evidence; no bearer “approval token”; completed/expired rows cannot transition.
+- **Planned mitigation:** Immutable request plus one insert-only resolution; pending and approved TTLs
+  derived from trusted database time; status endpoint derives current state; approval remains bound to
+  its exact decision/evidence; no bearer approval token or execution grant; resolved/expired rows
+  cannot transition. Legacy Phase 5 replays fail safely rather than receiving manufactured approval
+  rows.
 - **Residual risk:** Policy/config changes while a request is pending need a defined invalidation rule; external agents may cache old allows.
 - **Deferred work:** Decide policy-change supersession; short-lived signed grants if added; revocation distribution and maximum execution window.
 
@@ -172,7 +184,10 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** An agent obtains approval for benign arguments, then changes amount, vendor, country, tool/action, or labels before execution.
 - **Affected assets:** Approval meaning, decision correctness, external business systems.
-- **Planned mitigation:** Validate/canonicalize immutable proposal; versioned digest covers material envelope and action fields; reviewer sees exact values/digest; approval/final result carries same digest; SDK compares exact digest and tells executor never to mutate; changed arguments require new request.
+- **Planned mitigation:** Validate/canonicalize the immutable proposal; the versioned request digest
+  covers material envelope fields and optional bounded approval context; reviewer sees typed safe
+  context and exact stored policy evidence; changed content conflicts under the same idempotency key
+  and requires a new request. Phase 6 deliberately issues no execution authority.
 - **Residual risk:** Bastion cannot observe the actual external invocation; canonicalization bugs or an untrusted executor can ignore the binding.
 - **Deferred work:** Tool-side verification of audience-bound signed authorization grant and execution receipt; independent connector only if product scope changes.
 

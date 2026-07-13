@@ -142,5 +142,7 @@ is followed by Phase 4, which implements Milestone 5's pure deterministic langua
 versioning and human simulation. Phase 5 implements the Milestone 6 initial authorization slice:
 runtime authentication, strict proposal parsing, durable requests and initial decisions,
 organization/agent-scoped idempotency, coherent policy evidence, fail-closed errors, PostgreSQL rate
-limits, and a minimal safe human decision view. Approval records, final status polling, runtime
-audit timelines, SDK behavior, and execution remain unimplemented.
+limits, and a minimal safe human decision view. Phase 6 implements Milestone 7's atomic approval
+request creation, bounded review context, tenant-scoped queue, insert-only human resolution, expiry,
+and agent-qualified lifecycle polling. Runtime audit timelines, SDK behavior, execution authority,
+and execution reporting remain unimplemented.

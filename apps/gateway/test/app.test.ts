@@ -5,6 +5,7 @@ import { issueAgentCredentialToken } from '@bastion/auth';
 import {
   IncompletePolicySnapshotError,
   type AgentAuthenticationResult,
+  type ApprovalStatusOperationResult,
   type AuthorizationOperationResult,
 } from '@bastion/db';
 import { createLogger } from '@bastion/observability';
@@ -12,6 +13,9 @@ import { createLogger } from '@bastion/observability';
 import { buildServer, MAX_URL_CHARACTERS } from '../src/app.js';
 
 const config: GatewayConfig = Object.freeze({
+  approvalPendingTtlSeconds: 3_600,
+  approvalStatusRateLimitRequests: 120,
+  approvalStatusRateLimitWindowSeconds: 60,
   authorizationRateLimitRequests: 60,
   authorizationRateLimitWindowSeconds: 60,
   environment: 'test',
@@ -32,12 +36,17 @@ function makeServer(
   }) => Promise<AuthorizationOperationResult> = vi
     .fn()
     .mockResolvedValue({ status: 'unauthenticated' }),
+  getApprovalStatus: (
+    approvalRequestId: string,
+    rawToken: string,
+  ) => Promise<ApprovalStatusOperationResult> = vi.fn().mockResolvedValue({ status: 'not_found' }),
 ) {
   return buildServer({
     authenticateAgent,
     authorizeAgent,
     checkDatabase,
     config,
+    getApprovalStatus,
     logger: createLogger({ environment: 'test', level: 'silent', service: 'gateway-test' }),
   });
 }
@@ -131,10 +140,9 @@ describe('gateway server', () => {
         engineVersion: '1.0.0',
         idempotentReplay: false,
         matchedRules: [],
-        policySnapshotHash: 'a'.repeat(64),
         reasonCode: 'LOW_AMOUNT_ALLOWED',
         requestId: '30000000-0000-4000-8000-000000000001',
-        schemaVersion: 1,
+        schemaVersion: 2,
         systemFailure: false,
       },
       status: 'decided',
@@ -154,13 +162,66 @@ describe('gateway server', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.json()).toMatchObject({ effect: 'allow', schemaVersion: 1 });
+    expect(response.json()).toMatchObject({ effect: 'allow', schemaVersion: 2 });
     expect(response.body).not.toContain('attribute-sentinel');
     expect(authorizeAgent).toHaveBeenCalledOnce();
     expect(authorizeAgent.mock.calls[0]?.[0]).toMatchObject({
       idempotencyKey: 'authorization-test-0001',
       rawToken: issued.rawToken,
     });
+    await server.close();
+  });
+
+  it('returns schema v2 approval metadata without internal hashes or context', async () => {
+    const issued = issueAgentCredentialToken();
+    const approvalRequestId = '21000000-0000-4000-8000-000000000001';
+    const server = makeServer(
+      vi.fn().mockResolvedValue(undefined),
+      undefined,
+      vi.fn().mockResolvedValue({
+        response: {
+          approval: {
+            approvalRequestId,
+            expiresAt: '2026-01-01T01:00:00.000Z',
+            status: 'pending',
+            statusPath: `/v1/approval-requests/${approvalRequestId}`,
+          },
+          decidedAt: '2026-01-01T00:00:00.000Z',
+          decisionId: '22000000-0000-4000-8000-000000000001',
+          defaulted: false,
+          effect: 'approval_required',
+          engineVersion: '1.0.0',
+          idempotentReplay: false,
+          matchedRules: [],
+          reasonCode: 'PAYMENT_REVIEW_REQUIRED',
+          requestId: '23000000-0000-4000-8000-000000000001',
+          schemaVersion: 2,
+          systemFailure: false,
+        },
+        status: 'decided',
+      } satisfies AuthorizationOperationResult),
+    );
+    const response = await server.inject({
+      headers: {
+        authorization: `Bearer ${issued.rawToken}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'phase6-approval-response',
+      },
+      method: 'POST',
+      payload: Buffer.from(
+        '{"schemaVersion":1,"tool":"invoice_payment","action":"create","approvalContext":{"private":"context-sentinel"}}',
+      ),
+      url: '/v1/authorize',
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toMatchObject({
+      approval: { approvalRequestId, status: 'pending' },
+      effect: 'approval_required',
+      schemaVersion: 2,
+    });
+    expect(response.body).not.toContain('context-sentinel');
+    expect(response.body).not.toContain('Hash');
     await server.close();
   });
 
@@ -386,4 +447,89 @@ describe('gateway server', () => {
       await server.close();
     },
   );
+
+  it('maps approval status lifecycle, authentication, rate limits, and failures safely', async () => {
+    const issued = issueAgentCredentialToken();
+    const approvalRequestId = '24000000-0000-4000-8000-000000000001';
+    const found = {
+      response: {
+        approvalRequestId,
+        authorizationDecisionId: '25000000-0000-4000-8000-000000000001',
+        authorizationRequestId: '26000000-0000-4000-8000-000000000001',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        pendingExpiresAt: '2026-01-01T01:00:00.000Z',
+        resolvedAt: null,
+        schemaVersion: 1,
+        status: 'pending',
+        validUntil: null,
+      },
+      status: 'found',
+    } satisfies ApprovalStatusOperationResult;
+    const cases: readonly [ApprovalStatusOperationResult, number, string | undefined][] = [
+      [found, 200, undefined],
+      [{ status: 'invalid_request' }, 400, 'invalid_request'],
+      [{ status: 'unauthenticated' }, 401, 'unauthorized'],
+      [{ status: 'not_found' }, 404, 'not_found'],
+      [{ retryAfterSeconds: 9, status: 'rate_limited' }, 429, 'rate_limited'],
+    ];
+    for (const [result, statusCode, error] of cases) {
+      const service = vi.fn().mockResolvedValue(result);
+      const server = makeServer(
+        vi.fn().mockResolvedValue(undefined),
+        undefined,
+        undefined,
+        service,
+      );
+      const response = await server.inject({
+        headers: { authorization: `Bearer ${issued.rawToken}` },
+        method: 'GET',
+        url: `/v1/approval-requests/${approvalRequestId}`,
+      });
+      expect(response.statusCode).toBe(statusCode);
+      expect(response.headers['cache-control']).toBe('no-store');
+      if (error === undefined) expect(response.json()).toEqual(found.response);
+      else expect(response.json()).toMatchObject({ error, schemaVersion: 1 });
+      if (statusCode === 429) expect(response.headers['retry-after']).toBe('9');
+      expect(service).toHaveBeenCalledWith(approvalRequestId, issued.rawToken);
+      await server.close();
+    }
+
+    const server = makeServer(
+      vi.fn().mockResolvedValue(undefined),
+      undefined,
+      undefined,
+      vi.fn().mockRejectedValue(new Error('postgresql://private-sentinel')),
+    );
+    const unavailable = await server.inject({
+      headers: { authorization: `Bearer ${issued.rawToken}` },
+      method: 'GET',
+      url: `/v1/approval-requests/${approvalRequestId}`,
+    });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.body).not.toContain('private-sentinel');
+    await server.close();
+  });
+
+  it('rejects malformed status authentication and every unsupported method', async () => {
+    const approvalRequestId = '27000000-0000-4000-8000-000000000001';
+    const service = vi.fn();
+    const server = makeServer(vi.fn().mockResolvedValue(undefined), undefined, undefined, service);
+    const unauthorized = await server.inject({
+      method: 'GET',
+      url: `/v1/approval-requests/${approvalRequestId}`,
+    });
+    expect(unauthorized.statusCode).toBe(401);
+    expect(unauthorized.headers['cache-control']).toBe('no-store');
+    expect(service).not.toHaveBeenCalled();
+    for (const method of ['HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'] as const) {
+      const response = await server.inject({
+        method: method as 'GET',
+        url: `/v1/approval-requests/${approvalRequestId}`,
+      });
+      expect(response.statusCode, method).toBe(405);
+      expect(response.headers.allow, method).toBe('GET');
+      expect(response.headers['cache-control'], method).toBe('no-store');
+    }
+    await server.close();
+  });
 });

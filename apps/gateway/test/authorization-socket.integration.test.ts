@@ -12,6 +12,9 @@ import { createLogger } from '@bastion/observability';
 import { buildServer } from '../src/app.js';
 
 const config: GatewayConfig = Object.freeze({
+  approvalPendingTtlSeconds: 3_600,
+  approvalStatusRateLimitRequests: 120,
+  approvalStatusRateLimitWindowSeconds: 60,
   authorizationRateLimitRequests: 60,
   authorizationRateLimitWindowSeconds: 60,
   environment: 'test',
@@ -56,6 +59,7 @@ async function rawRequest(port: number, request: Buffer): Promise<SocketResponse
 
 describe.sequential('authorization actual-socket boundary', () => {
   const issued = issueAgentCredentialToken();
+  const approvalRequestId = '10000000-0000-4000-8000-000000000001';
   const decisions = new Map<
     string,
     Readonly<{ requestHash: string; result: AuthorizationOperationResult }>
@@ -100,6 +104,16 @@ describe.sequential('authorization actual-socket boundary', () => {
       const defaulted = parsed.action === 'unknown';
       const result = {
         response: {
+          ...(effect === 'approval_required'
+            ? {
+                approval: {
+                  approvalRequestId,
+                  expiresAt: '2026-07-13T01:00:00.000Z',
+                  status: 'pending' as const,
+                  statusPath: `/v1/approval-requests/${approvalRequestId}`,
+                },
+              }
+            : {}),
           decidedAt: '2026-07-13T00:00:00.000Z',
           decisionId: randomUUID(),
           defaulted,
@@ -107,10 +121,9 @@ describe.sequential('authorization actual-socket boundary', () => {
           engineVersion: '1.0.0',
           idempotentReplay: false,
           matchedRules: [],
-          policySnapshotHash: 'a'.repeat(64),
           reasonCode: defaulted ? 'NO_MATCHING_RULE' : `${effect.toUpperCase()}_TEST`,
           requestId: randomUUID(),
-          schemaVersion: 1 as const,
+          schemaVersion: 2 as const,
           systemFailure: false,
         },
         status: 'decided' as const,
@@ -120,6 +133,23 @@ describe.sequential('authorization actual-socket boundary', () => {
     },
     checkDatabase: async () => undefined,
     config,
+    getApprovalStatus: async (requestedId, rawToken) =>
+      rawToken === issued.rawToken && requestedId === approvalRequestId
+        ? {
+            response: {
+              approvalRequestId,
+              authorizationDecisionId: '20000000-0000-4000-8000-000000000001',
+              authorizationRequestId: '30000000-0000-4000-8000-000000000001',
+              createdAt: '2026-07-13T00:00:00.000Z',
+              pendingExpiresAt: '2026-07-13T01:00:00.000Z',
+              resolvedAt: null,
+              schemaVersion: 1,
+              status: 'pending',
+              validUntil: null,
+            },
+            status: 'found',
+          }
+        : { status: 'not_found' },
     logger: createLogger(
       { environment: 'test', level: 'info', service: 'gateway-socket-test' },
       destination,
@@ -171,6 +201,13 @@ describe.sequential('authorization actual-socket boundary', () => {
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(await response.json()).toMatchObject({ effect });
     }
+    const status = await fetch(
+      `http://127.0.0.1:${String(port)}/v1/approval-requests/${approvalRequestId}`,
+      { headers: { authorization: `Bearer ${issued.rawToken}` } },
+    );
+    expect(status.status).toBe(200);
+    expect(status.headers.get('cache-control')).toBe('no-store');
+    expect(await status.json()).toMatchObject({ approvalRequestId, status: 'pending' });
 
     const first = await authorize('socket-replay-0001', requestBody(500));
     const firstBody = (await first.json()) as { decisionId: string; requestId: string };

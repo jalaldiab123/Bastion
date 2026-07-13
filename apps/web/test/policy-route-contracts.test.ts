@@ -8,6 +8,8 @@ import * as activateVersionRoute from '../src/app/api/control-plane/policy-versi
 import * as createDraftRoute from '../src/app/api/control-plane/policy-versions/draft/route.js';
 import * as publishVersionRoute from '../src/app/api/control-plane/policy-versions/publish/route.js';
 import * as updateDraftRoute from '../src/app/api/control-plane/policy-versions/update/route.js';
+import * as approveApprovalRoute from '../src/app/api/control-plane/approvals/[approvalRequestId]/approve/route.js';
+import * as rejectApprovalRoute from '../src/app/api/control-plane/approvals/[approvalRequestId]/reject/route.js';
 
 export const PHASE_4_ROUTES = [
   createPolicyRoute,
@@ -20,9 +22,18 @@ export const PHASE_4_ROUTES = [
   activateVersionRoute,
 ] as const;
 
+export const PHASE_6_ROUTES = [approveApprovalRoute, rejectApprovalRoute] as const;
+
 describe('Phase 4 route method contracts', () => {
   it('exports POST only so Next.js returns 405 for mutation GET requests', () => {
     for (const route of PHASE_4_ROUTES) {
+      expect(route.POST).toBeTypeOf('function');
+      expect('GET' in route).toBe(false);
+    }
+  });
+
+  it('exports POST only for approval resolution routes', () => {
+    for (const route of PHASE_6_ROUTES) {
       expect(route.POST).toBeTypeOf('function');
       expect('GET' in route).toBe(false);
     }

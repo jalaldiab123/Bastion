@@ -14,6 +14,9 @@ import { createLogger } from '@bastion/observability';
 import { buildServer } from '../src/app.js';
 
 const config: GatewayConfig = Object.freeze({
+  approvalPendingTtlSeconds: 3_600,
+  approvalStatusRateLimitRequests: 120,
+  approvalStatusRateLimitWindowSeconds: 60,
   authorizationRateLimitRequests: 100,
   authorizationRateLimitWindowSeconds: 60,
   environment: 'test',
@@ -149,6 +152,7 @@ describe.sequential('authorization gateway PostgreSQL failure boundary', () => {
         }),
       checkDatabase: database.check,
       config,
+      getApprovalStatus: async () => ({ status: 'not_found' }),
       logger: createLogger({
         environment: 'test',
         level: 'silent',

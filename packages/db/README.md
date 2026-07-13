@@ -2,8 +2,8 @@
 
 This package contains PostgreSQL/Drizzle connectivity, migration infrastructure, and the Phase 2
 human identity, tenant administration, Phase 3 agent credentials, Phase 4 policy/version
-persistence, and Phase 5 durable authorization boundary. It does not contain approvals, execution,
-status polling, SDK, or agent-action audit entities.
+persistence, Phase 5 durable authorization, and the Phase 6 approval lifecycle. It does not contain
+execution authority, execution reporting, SDK, or agent-action audit entities.
 
 The `system_migration_probe` table exists solely to validate generated migrations in Phase 1. Once
 applied, its migration must not be edited; future changes require a new reviewed migration.
@@ -51,6 +51,14 @@ Raw attributes and idempotency keys are deliberately not stored. Decisions store
 rule and policy-snapshot evidence with a 32-byte snapshot hash. Composite restrictive foreign keys
 prevent cross-tenant reference substitution. Rate-limit buckets are keyed by tenant and credential.
 The migration is additive and has no backfill.
+
+Migration `0006` adds `approval_requests`, insert-only `approval_resolutions`, and the separate
+`agent_approval_status_rate_limits` polling bucket. Approval requests are tenant/environment/agent
+qualified and reference exactly one `approval_required` decision; resolutions use the bounded
+membership-role enum and enforce outcome/validity consistency. Foreign keys are restrictive and no
+historical Phase 5 decisions are backfilled. The application transaction enforces the reverse
+post-deployment invariant that every newly committed approval-required decision has exactly one
+approval request.
 
 The development seed refuses non-loopback databases without an environment-variable bypass and
 requires development authentication to be enabled. Rerunning it updates synthetic display data but

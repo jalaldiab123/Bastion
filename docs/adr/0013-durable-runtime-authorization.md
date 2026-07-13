@@ -46,6 +46,8 @@ credential, rate bucket, and idempotency reservation in a stable order.
 - More than 32 applicable active versions is an incomplete snapshot and returns 503 with a rolled
   back transaction; it is not persisted as a system-failure decision.
 - `approval_required` is only an initial effect in Phase 5; no approval or final status exists yet.
+- ADR 0014 extends the pre-pilot wire response to schema version 2 and adds atomic approval requests;
+  the initial decision and the Phase 5 storage/idempotency semantics remain unchanged.
 
 ## Rejected alternatives
 

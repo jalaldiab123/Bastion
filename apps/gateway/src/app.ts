@@ -10,6 +10,7 @@ import type { Logger } from '@bastion/observability';
 
 import { createLivenessResponse, createReadinessResponse, GATEWAY_SERVICE } from './health.js';
 import { handleAuthorization, type AuthorizeAgent } from './authorization-http.js';
+import { handleApprovalStatus, type GetApprovalStatus } from './approval-status-http.js';
 import { MAX_AUTHORIZATION_BODY_BYTES } from '@bastion/db';
 
 export const MAX_BODY_BYTES = 1_048_576;
@@ -23,6 +24,7 @@ export type BuildServerOptions = Readonly<{
   authorizeAgent: AuthorizeAgent;
   checkDatabase: () => Promise<void>;
   config: GatewayConfig;
+  getApprovalStatus: GetApprovalStatus;
   logger: Logger;
 }>;
 
@@ -121,6 +123,21 @@ export function buildServer(options: BuildServerOptions) {
     url: '/v1/authorize',
   });
 
+  server.get<{ Params: { approvalRequestId: string } }>(
+    '/v1/approval-requests/:approvalRequestId',
+    { exposeHeadRoute: false },
+    async (request, reply) => handleApprovalStatus(request, reply, options.getApprovalStatus),
+  );
+  server.route({
+    handler: async (request, reply) => {
+      reply.header('allow', 'GET');
+      reply.header('cache-control', 'no-store');
+      await reply.code(405).send(safeErrorBody(request.id, 'error'));
+    },
+    method: ['HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'],
+    url: '/v1/approval-requests/:approvalRequestId',
+  });
+
   server.setNotFoundHandler(async (request, reply) => {
     await reply.code(404).send(safeErrorBody(request.id, 'not_found'));
   });
@@ -130,7 +147,11 @@ export function buildServer(options: BuildServerOptions) {
       { errorName: error instanceof Error ? error.name : 'UnknownError', requestId: request.id },
       'request failed',
     );
-    if (!reply.sent && request.routeOptions.url === '/v1/authorize') {
+    if (
+      !reply.sent &&
+      (request.routeOptions.url === '/v1/authorize' ||
+        request.routeOptions.url === '/v1/approval-requests/:approvalRequestId')
+    ) {
       reply.header('cache-control', 'no-store');
       await reply
         .code(400)

@@ -48,7 +48,7 @@ export type AuthorizationDecisionDetail = AuthorizationDecisionListItem &
     policySnapshot: readonly AuthorizationPolicySnapshotItem[];
   }>;
 
-function validatedEvidence(
+export function validateAuthorizationEvidence(
   row: Readonly<{
     evaluatedPolicyCount: number;
     matchedRuleCount: number;
@@ -212,7 +212,7 @@ export async function getAuthorizationDecision(
       )
       .limit(1);
     if (row === undefined) throw new DomainError('not_found');
-    const evidence = validatedEvidence(row);
+    const evidence = validateAuthorizationEvidence(row);
     if (evidence === null) throw new DomainError('not_found');
     return {
       action: row.action,

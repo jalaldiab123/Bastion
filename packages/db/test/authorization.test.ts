@@ -13,6 +13,20 @@ const identity = {
 };
 
 describe('authorization request validation', () => {
+  function contextAtCanonicalBytes(target: number): Record<string, string> {
+    const context = Object.fromEntries(
+      Array.from({ length: 15 }, (_, index) => [
+        `key${String(index).padStart(2, '0')}`,
+        'x'.repeat(256),
+      ]),
+    );
+    for (let length = 0; length <= 256; length += 1) {
+      const candidate = { ...context, key15: 'x'.repeat(length) };
+      if (Buffer.byteLength(JSON.stringify(candidate), 'utf8') === target) return candidate;
+    }
+    throw new Error('Unable to construct an exact approval-context boundary');
+  }
+
   it('accepts a strict bounded request and applies an empty attribute default', () => {
     expect(
       parseAuthorizationRequestBody(
@@ -88,5 +102,83 @@ describe('authorization request validation', () => {
     expect(authorizationRequestHash(first, identity)).not.toEqual(
       authorizationRequestHash(changed, identity),
     );
+  });
+
+  it('accepts only bounded flat approval context and includes it in request equality', () => {
+    const atLimit = Object.fromEntries(
+      Array.from({ length: 16 }, (_, index) => [`field_${String(index)}`, index]),
+    );
+    const accepted = validateAuthorizationRequest({
+      action: 'create',
+      approvalContext: atLimit,
+      schemaVersion: 1,
+      tool: 'invoice_payment',
+    });
+    expect(accepted?.approvalContext).toEqual(atLimit);
+
+    for (const rejected of [
+      { ...atLimit, field_16: true },
+      { nested: { secret: 'not-allowed' } },
+      { list: ['not-allowed'] },
+      { constructor: 'not-allowed' },
+      { value: Number.POSITIVE_INFINITY },
+      { value: 'x'.repeat(257) },
+    ]) {
+      expect(
+        validateAuthorizationRequest({
+          action: 'create',
+          approvalContext: rejected,
+          schemaVersion: 1,
+          tool: 'invoice_payment',
+        }),
+      ).toBeNull();
+    }
+
+    if (accepted === null) return;
+    const changed = validateAuthorizationRequest({
+      ...accepted,
+      approvalContext: { ...atLimit, field_0: 99 },
+    });
+    expect(changed).not.toBeNull();
+    if (changed !== null) {
+      expect(authorizationRequestHash(accepted, identity)).not.toEqual(
+        authorizationRequestHash(changed, identity),
+      );
+    }
+  });
+
+  it('rejects duplicate or malformed approval context without echoing submitted data', () => {
+    const duplicate =
+      '{"schemaVersion":1,"tool":"invoice_payment","action":"create","approvalContext":{"vendor":"first","vendor":"sentinel-second"}}';
+    expect(parseAuthorizationRequestBody(Buffer.from(duplicate))).toBeNull();
+    expect(
+      parseAuthorizationRequestBody(
+        Buffer.from(
+          '{"schemaVersion":1,"tool":"invoice_payment","action":"create","approvalContext":{"url":"https://example.test/path","html":"<script>sentinel</script>"}}',
+        ),
+      ),
+    ).not.toBeNull();
+    expect(parseAuthorizationRequestBody(Uint8Array.from([0xc3, 0x28]))).toBeNull();
+  });
+
+  it('accepts exactly 4 KiB of canonical context and rejects one byte beyond', () => {
+    const atLimit = contextAtCanonicalBytes(4 * 1_024);
+    const beyond = { ...atLimit, key15: `${atLimit.key15}x` };
+    expect(
+      validateAuthorizationRequest({
+        action: 'create',
+        approvalContext: atLimit,
+        schemaVersion: 1,
+        tool: 'invoice_payment',
+      }),
+    ).not.toBeNull();
+    expect(
+      validateAuthorizationRequest({
+        action: 'create',
+        approvalContext: beyond,
+        schemaVersion: 1,
+        tool: 'invoice_payment',
+      }),
+    ).toBeNull();
   });
 });
