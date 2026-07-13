@@ -9,6 +9,7 @@ export const ENVIRONMENT_STATUSES = ['active', 'disabled'] as const;
 export const AGENT_STATUSES = ['active', 'disabled'] as const;
 export const POLICY_STATUSES = ['active', 'archived'] as const;
 export const POLICY_VERSION_STATUSES = ['draft', 'published'] as const;
+export const AUTHORIZATION_DECISION_EFFECTS = ['allow', 'deny', 'approval_required'] as const;
 
 export type UserStatus = (typeof USER_STATUSES)[number];
 export type OrganizationStatus = (typeof ORGANIZATION_STATUSES)[number];
@@ -19,6 +20,7 @@ export type EnvironmentStatus = (typeof ENVIRONMENT_STATUSES)[number];
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
 export type PolicyStatus = (typeof POLICY_STATUSES)[number];
 export type PolicyVersionStatus = (typeof POLICY_VERSION_STATUSES)[number];
+export type AuthorizationDecisionEffect = (typeof AUTHORIZATION_DECISION_EFFECTS)[number];
 
 function containsAsciiControlCharacter(value: string): boolean {
   for (const character of value) {
@@ -192,6 +194,60 @@ export const simulatePolicyInputSchema = z.object({
   resourceType: z.string().max(64).optional(),
   tool: z.string().min(1).max(64),
 });
+export const authorizationIdentifierSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z][a-z0-9._-]*$/u);
+export const authorizationRequestSchema = z.strictObject({
+  action: authorizationIdentifierSchema,
+  attributes: z.record(z.string(), z.unknown()).default({}),
+  resourceType: authorizationIdentifierSchema.optional(),
+  schemaVersion: z.literal(1),
+  tool: authorizationIdentifierSchema,
+});
+export const authorizationDecisionPageSchema = z.coerce.number().int().min(1).max(100).default(1);
+
+export type AuthorizationRequestInput = z.infer<typeof authorizationRequestSchema>;
+const authorizationEvidenceHashSchema = z.string().regex(/^[a-f0-9]{64}$/u);
+const authorizationReasonCodeSchema = z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/u);
+export const authorizationPolicySnapshotItemSchema = z.strictObject({
+  documentHash: authorizationEvidenceHashSchema,
+  policyId: opaqueIdSchema,
+  policyKey: policyKeySchema,
+  policyVersion: z.number().int().positive(),
+  policyVersionId: opaqueIdSchema,
+});
+export const authorizationMatchedRuleSchema = z.strictObject({
+  effect: z.enum(AUTHORIZATION_DECISION_EFFECTS),
+  policyId: opaqueIdSchema,
+  policyKey: policyKeySchema,
+  policyVersion: z.number().int().positive(),
+  policyVersionId: opaqueIdSchema,
+  reasonCode: authorizationReasonCodeSchema,
+  ruleKey: policyKeySchema,
+});
+export const authorizationPolicySnapshotSchema = z
+  .array(authorizationPolicySnapshotItemSchema)
+  .max(32);
+export const authorizationMatchedRulesSchema = z.array(authorizationMatchedRuleSchema).max(1_024);
+
+export type AuthorizationPolicySnapshotItem = z.infer<typeof authorizationPolicySnapshotItemSchema>;
+export type AuthorizationMatchedRule = z.infer<typeof authorizationMatchedRuleSchema>;
+export type AuthorizationDecisionResponse = Readonly<{
+  decidedAt: string;
+  decisionId: string;
+  defaulted: boolean;
+  effect: AuthorizationDecisionEffect;
+  engineVersion: string;
+  idempotentReplay: boolean;
+  matchedRules: readonly AuthorizationMatchedRule[];
+  policySnapshotHash: string;
+  reasonCode: string;
+  requestId: string;
+  schemaVersion: 1;
+  systemFailure: boolean;
+}>;
 export const activityPageSchema = z.coerce.number().int().min(1).max(100).default(1);
 
 export const DOMAIN_ERROR_CODES = [

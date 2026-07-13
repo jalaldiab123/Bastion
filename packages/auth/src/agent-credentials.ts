@@ -7,6 +7,8 @@ export const AGENT_CREDENTIAL_VERIFIER_VERSION = 1;
 export const AGENT_CREDENTIAL_SECRET_BYTES = 32;
 export const AGENT_CREDENTIAL_TOKEN_CHARACTERS = 93;
 export const MAX_AUTHORIZATION_HEADER_CHARACTERS = 128;
+export const MIN_IDEMPOTENCY_KEY_CHARACTERS = 16;
+export const MAX_IDEMPOTENCY_KEY_CHARACTERS = 128;
 
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const DUMMY_AGENT_CREDENTIAL_VERIFIER = createHash('sha256')
@@ -76,6 +78,22 @@ export function agentCredentialFromRawHeaders(rawHeaders: readonly string[]): st
   if (!authorization.startsWith('Bearer ')) return null;
   const rawToken = authorization.slice('Bearer '.length);
   return parseAgentCredential(rawToken) === null ? null : rawToken;
+}
+
+export function idempotencyKeyFromRawHeaders(rawHeaders: readonly string[]): string | null {
+  const values: string[] = [];
+  for (let index = 0; index < rawHeaders.length; index += 2) {
+    const name = rawHeaders[index];
+    const value = rawHeaders[index + 1];
+    if (name?.toLowerCase() === 'idempotency-key' && value !== undefined) values.push(value);
+  }
+  if (values.length !== 1) return null;
+  const value = values[0] ?? '';
+  return value.length >= MIN_IDEMPOTENCY_KEY_CHARACTERS &&
+    value.length <= MAX_IDEMPOTENCY_KEY_CHARACTERS &&
+    /^[A-Za-z0-9._:-]+$/u.test(value)
+    ? value
+    : null;
 }
 
 export function verifyAgentCredentialHash(rawToken: string, storedVerifier?: Uint8Array): boolean {

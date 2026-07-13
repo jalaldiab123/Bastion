@@ -40,6 +40,7 @@ describe('control-plane permissions', () => {
       'policy_versions:manage',
       'policies:change_status',
       'policies:simulate',
+      'authorization_decisions:view',
     ],
     operator: [
       'organization:switch',
@@ -50,6 +51,7 @@ describe('control-plane permissions', () => {
       'policies:view',
       'policy_versions:view',
       'policies:simulate',
+      'authorization_decisions:view',
     ],
     viewer: [
       'organization:switch',
@@ -59,6 +61,7 @@ describe('control-plane permissions', () => {
       'agents:view',
       'policies:view',
       'policy_versions:view',
+      'authorization_decisions:view',
     ],
   } as const;
 

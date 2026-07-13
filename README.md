@@ -1,19 +1,19 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This branch contains the **Phase 3 agent identity and
-credential foundation plus the Phase 4 deterministic policy foundation**, not a working
-authorization product.
+audit platform for enterprise AI agents. This branch contains the **Phase 5 runtime authorization
+foundation**. It is still an unfinished development build, not a production-ready product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
 development identities, verifier-backed server sessions, login/logout, organization bootstrap and
 switching, centralized human RBAC, tenant-scoped member/environment administration, final-owner
 protection, environment-bound agent registration, one-time agent credential issuance, gateway
 authentication/revocation, a pure deterministic policy engine, versioned publishing,
-side-effect-free human simulation, and a minimal administrative activity list. The human identity adapter
-is for local development only and is rejected by production configuration. Bastion does not yet
-provide enterprise identity, invitations, runtime authorization decisions, approvals, agent
-activity, a full audit dashboard, SDK behavior, or the invoice demo.
+side-effect-free human simulation, durable runtime authorization requests and decisions,
+agent-scoped idempotency, PostgreSQL rate limits, and safe decision evidence views. The human
+identity adapter is for local development only and is rejected by production configuration. Bastion
+does not yet create or resolve approvals, execute actions, provide enterprise identity, expose a
+status-polling API, provide SDK behavior, or provide the invoice demo.
 
 Nothing in this repository should be represented as secure, compliant, certified, immutable, or
 production-ready. Bastion does not execute customer tools or connect to banks/payment processors.
@@ -84,6 +84,19 @@ reactivated and policies can be archived without deletion. `/app/policies/simula
 active versions without persisting a runtime decision or approval. Language syntax and limits are
 documented in `docs/POLICY_LANGUAGE.md`.
 
+Authenticated agents submit proposed actions to `POST http://127.0.0.1:3001/v1/authorize` with one
+bearer credential, one 16–128 character `Idempotency-Key`, and literal `application/json`. The body
+is limited to 32 KiB and attributes retain the policy engine's 16 KiB and structural bounds. All
+three effects (`allow`, `deny`, and `approval_required`) return HTTP 200 after the request and exact
+decision evidence commit atomically. Invalid credentials return 401, changed-content retries return
+409, rate limiting returns 429, and persistence failure returns 503. Every response is `no-store`;
+any non-200 result must be treated as not authorized. An `approval_required` result does not create
+an approval in Phase 5.
+
+`/app/authorization-decisions` is a tenant-scoped, read-only view of safe decision metadata and
+bounded policy evidence. It never renders raw attributes, credential material, policy documents, or
+arbitrary JSON.
+
 ## Health endpoints
 
 | Service | Liveness               | Readiness               |
@@ -96,9 +109,12 @@ check and returns HTTP `200` with `postgres: "up"` or HTTP `503` with `postgres:
 contain only service name, status, UTC timestamp, and dependency status—never connection details or
 database errors.
 
-The gateway accepts or generates `x-request-id`, limits request bodies to 1 MiB and URLs to 2,048
-characters, and uses 10-second request/connection timeouts. These are initial development limits, not
-measured production settings.
+The gateway accepts or generates `x-request-id`, limits general request bodies to 1 MiB and
+authorization bodies to 32 KiB, limits URLs to 2,048 characters, and uses 10-second
+request/connection timeouts. `AUTHORIZATION_RATE_LIMIT_REQUESTS` and
+`AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS` configure the PostgreSQL-backed per-credential fixed
+window (development defaults: 60 requests per 60 seconds). These are initial settings, not measured
+production capacity.
 
 ## Commands
 
@@ -137,6 +153,9 @@ Migration `0002` adds only the tenant-qualified, case-insensitive environment di
 required by Checkpoint 2B.
 Migration `0003` adds the Phase 3 agent and credential tables. Migration `0004` adds only policy and
 policy-version persistence, constraints, indexes, and tenant-qualified relationships.
+Migration `0005` adds authorization requests, decisions, and per-credential rate-limit buckets. It
+stores hashes and bounded decision evidence, not raw attributes or idempotency keys; all foreign keys
+are restrictive and tenant-qualified.
 Inspect generated SQL before applying it and never edit an applied migration. Migration `0001` is
 additive and requires no backfill; rollback is a new reviewed migration after backing up any data,
 not an edit to migration history.
@@ -168,6 +187,15 @@ pnpm test:integration
 pnpm run ci
 ```
 
+The Phase 5 actual-socket boundary can be rerun independently with:
+
+```bash
+pnpm exec vitest run apps/gateway/test/authorization-socket.integration.test.ts \
+  --config vitest.integration.config.ts
+```
+
+It binds only an ephemeral loopback port and uses synthetic, non-retained request data.
+
 ## Troubleshooting
 
 - **Node/pnpm mismatch:** activate Node from `.nvmrc`, then run `corepack enable pnpm` and
@@ -189,9 +217,10 @@ pnpm run ci
 - [Milestones](docs/MILESTONES.md)
 - [Phase 3 agent identity](docs/PHASE_3_AGENT_IDENTITY.md)
 - [Phase 4 policy engine](docs/PHASE_4_POLICY_ENGINE.md)
+- [Phase 5 authorization gateway](docs/PHASE_5_AUTHORIZATION_GATEWAY.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 4 ends at policy administration and human simulation. Do not implement runtime authorization
-requests or decisions, approvals, agent action history, execution telemetry, the full audit
-dashboard, SDK behavior, or the demo agent as incidental follow-up work.
+Phase 5 ends at durable initial authorization decisions and safe human reads. Do not implement
+approval records or review, status polling, execution, agent action timelines, SDK behavior, or the
+demo agent as incidental follow-up work.

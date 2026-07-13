@@ -2,12 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { GatewayConfig } from '@bastion/config';
 import { issueAgentCredentialToken } from '@bastion/auth';
-import type { AgentAuthenticationResult } from '@bastion/db';
+import {
+  IncompletePolicySnapshotError,
+  type AgentAuthenticationResult,
+  type AuthorizationOperationResult,
+} from '@bastion/db';
 import { createLogger } from '@bastion/observability';
 
 import { buildServer, MAX_URL_CHARACTERS } from '../src/app.js';
 
 const config: GatewayConfig = Object.freeze({
+  authorizationRateLimitRequests: 60,
+  authorizationRateLimitWindowSeconds: 60,
   environment: 'test',
   host: '127.0.0.1',
   logLevel: 'silent',
@@ -19,9 +25,17 @@ function makeServer(
   authenticateAgent: (rawToken: string) => Promise<AgentAuthenticationResult> = vi
     .fn()
     .mockResolvedValue({ authenticated: false, reason: 'invalid_credential' }),
+  authorizeAgent: (input: {
+    body: Uint8Array;
+    idempotencyKey: string;
+    rawToken: string;
+  }) => Promise<AuthorizationOperationResult> = vi
+    .fn()
+    .mockResolvedValue({ status: 'unauthenticated' }),
 ) {
   return buildServer({
     authenticateAgent,
+    authorizeAgent,
     checkDatabase,
     config,
     logger: createLogger({ environment: 'test', level: 'silent', service: 'gateway-test' }),
@@ -106,16 +120,222 @@ describe('gateway server', () => {
     await server.close();
   });
 
-  it('does not expose a Phase 5 authorization endpoint', async () => {
-    const server = makeServer(vi.fn().mockResolvedValue(undefined));
+  it('returns a durable decision contract without reflecting request attributes', async () => {
+    const issued = issueAgentCredentialToken();
+    const authorizeAgent = vi.fn().mockResolvedValue({
+      response: {
+        decidedAt: '2026-01-01T00:00:00.000Z',
+        decisionId: '20000000-0000-4000-8000-000000000001',
+        defaulted: false,
+        effect: 'allow',
+        engineVersion: '1.0.0',
+        idempotentReplay: false,
+        matchedRules: [],
+        policySnapshotHash: 'a'.repeat(64),
+        reasonCode: 'LOW_AMOUNT_ALLOWED',
+        requestId: '30000000-0000-4000-8000-000000000001',
+        schemaVersion: 1,
+        systemFailure: false,
+      },
+      status: 'decided',
+    } satisfies AuthorizationOperationResult);
+    const server = makeServer(vi.fn().mockResolvedValue(undefined), undefined, authorizeAgent);
     const response = await server.inject({
+      headers: {
+        authorization: `Bearer ${issued.rawToken}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'authorization-test-0001',
+      },
       method: 'POST',
-      payload: { action: 'synthetic' },
+      payload: Buffer.from(
+        '{"schemaVersion":1,"tool":"invoice_payment","action":"create","attributes":{"private":"attribute-sentinel"}}',
+      ),
       url: '/v1/authorize',
     });
-    expect(response.statusCode).toBe(404);
-    expect(response.body).not.toContain('allow');
-    expect(response.body).not.toContain('decision');
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toMatchObject({ effect: 'allow', schemaVersion: 1 });
+    expect(response.body).not.toContain('attribute-sentinel');
+    expect(authorizeAgent).toHaveBeenCalledOnce();
+    expect(authorizeAgent.mock.calls[0]?.[0]).toMatchObject({
+      idempotencyKey: 'authorization-test-0001',
+      rawToken: issued.rawToken,
+    });
+    await server.close();
+  });
+
+  it.each([
+    [{}, 401, 'unauthorized'],
+    [{ authorization: 'Basic synthetic' }, 401, 'unauthorized'],
+    [{ authorization: 'Bearer malformed' }, 401, 'unauthorized'],
+  ])(
+    'rejects missing or malformed authorization uniformly',
+    async (partialHeaders, code, error) => {
+      const server = makeServer(vi.fn().mockResolvedValue(undefined));
+      const response = await server.inject({
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': 'authorization-test-0002',
+          ...partialHeaders,
+        },
+        method: 'POST',
+        payload: Buffer.from('{"schemaVersion":1,"tool":"invoice_payment","action":"create"}'),
+        url: '/v1/authorize',
+      });
+      expect(response.statusCode).toBe(code);
+      expect(response.json()).toMatchObject({ error, schemaVersion: 1 });
+      expect(response.headers['cache-control']).toBe('no-store');
+      await server.close();
+    },
+  );
+
+  it.each([
+    [{ status: 'invalid_request' } as const, 400, 'invalid_request'],
+    [{ status: 'conflict' } as const, 409, 'idempotency_conflict'],
+    [{ retryAfterSeconds: 7, status: 'rate_limited' } as const, 429, 'rate_limited'],
+  ])('maps service outcomes to safe HTTP errors', async (result, code, error) => {
+    const issued = issueAgentCredentialToken();
+    const server = makeServer(
+      vi.fn().mockResolvedValue(undefined),
+      undefined,
+      vi.fn().mockResolvedValue(result),
+    );
+    const response = await server.inject({
+      headers: {
+        authorization: `Bearer ${issued.rawToken}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'authorization-test-0003',
+      },
+      method: 'POST',
+      payload: Buffer.from('{"schemaVersion":1,"tool":"invoice_payment","action":"create"}'),
+      url: '/v1/authorize',
+    });
+    expect(response.statusCode).toBe(code);
+    expect(response.json()).toMatchObject({ error, schemaVersion: 1 });
+    if (code === 429) expect(response.headers['retry-after']).toBe('7');
+    await server.close();
+  });
+
+  it('rejects every unsupported authorization method with the same no-store contract', async () => {
+    const server = makeServer(vi.fn().mockResolvedValue(undefined));
+    for (const method of ['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'] as const) {
+      const response = await server.inject({ method: method as 'GET', url: '/v1/authorize' });
+      expect(response.statusCode, method).toBe(405);
+      expect(response.headers.allow, method).toBe('POST');
+      expect(response.headers['cache-control'], method).toBe('no-store');
+      if (method !== 'HEAD') {
+        expect(response.json(), method).toMatchObject({
+          service: 'bastion-gateway',
+          status: 'error',
+        });
+      }
+    }
+    await server.close();
+  });
+
+  it('rejects wrong content types, missing idempotency, and oversized bodies', async () => {
+    const issued = issueAgentCredentialToken();
+    const server = makeServer(vi.fn().mockResolvedValue(undefined));
+    const contentType = await server.inject({
+      headers: {
+        authorization: `Bearer ${issued.rawToken}`,
+        'content-type': 'application/json; charset=utf-8',
+        'idempotency-key': 'authorization-test-0004',
+      },
+      method: 'POST',
+      payload: '{}',
+      url: '/v1/authorize',
+    });
+    const missingKey = await server.inject({
+      headers: {
+        authorization: `Bearer ${issued.rawToken}`,
+        'content-type': 'application/json',
+      },
+      method: 'POST',
+      payload: '{}',
+      url: '/v1/authorize',
+    });
+    const oversized = await server.inject({
+      headers: {
+        authorization: `Bearer ${issued.rawToken}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'authorization-test-0005',
+      },
+      method: 'POST',
+      payload: Buffer.alloc(32 * 1_024 + 1, 97),
+      url: '/v1/authorize',
+    });
+    expect(contentType.statusCode).toBe(400);
+    expect(missingKey.statusCode).toBe(400);
+    expect(oversized.statusCode).toBe(400);
+    await server.close();
+  });
+
+  it('accepts exactly the authorization byte limit at the transport boundary', async () => {
+    const issued = issueAgentCredentialToken();
+    const authorizeAgent = vi.fn().mockResolvedValue({ status: 'invalid_request' });
+    const server = makeServer(vi.fn().mockResolvedValue(undefined), undefined, authorizeAgent);
+    const response = await server.inject({
+      headers: {
+        authorization: `Bearer ${issued.rawToken}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'authorization-limit-0001',
+      },
+      method: 'POST',
+      payload: Buffer.alloc(32 * 1_024, 32),
+      url: '/v1/authorize',
+    });
+    expect(response.statusCode).toBe(400);
+    expect(authorizeAgent).toHaveBeenCalledOnce();
+    expect(authorizeAgent.mock.calls[0]?.[0].body).toHaveLength(32 * 1_024);
+    await server.close();
+  });
+
+  it('returns a sanitized 503 when authorization persistence fails', async () => {
+    const issued = issueAgentCredentialToken();
+    const server = makeServer(
+      vi.fn().mockResolvedValue(undefined),
+      undefined,
+      vi.fn().mockRejectedValue(new Error('postgresql://secret:secret@database/private')),
+    );
+    const response = await server.inject({
+      headers: {
+        authorization: `Bearer ${issued.rawToken}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'authorization-test-0006',
+      },
+      method: 'POST',
+      payload: Buffer.from('{"schemaVersion":1,"tool":"invoice_payment","action":"create"}'),
+      url: '/v1/authorize',
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.body).not.toContain('postgresql');
+    expect(response.body).not.toContain('secret');
+    await server.close();
+  });
+
+  it('returns a sanitized no-store 503 for an incomplete policy snapshot', async () => {
+    const issued = issueAgentCredentialToken();
+    const server = makeServer(
+      vi.fn().mockResolvedValue(undefined),
+      undefined,
+      vi.fn().mockRejectedValue(new IncompletePolicySnapshotError()),
+    );
+    const response = await server.inject({
+      headers: {
+        authorization: `Bearer ${issued.rawToken}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'authorization-overflow-0001',
+      },
+      method: 'POST',
+      payload: Buffer.from('{"schemaVersion":1,"tool":"invoice_payment","action":"create"}'),
+      url: '/v1/authorize',
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toMatchObject({ error: 'service_unavailable', schemaVersion: 1 });
+    expect(response.body).not.toContain('snapshot');
+    expect(response.body).not.toContain('policy');
     await server.close();
   });
 

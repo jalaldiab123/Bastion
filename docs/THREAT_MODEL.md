@@ -3,7 +3,10 @@
 **Status:** Initial design-time STRIDE assessment; revisit at every security-sensitive milestone  
 **Scope:** MVP control plane, runtime gateway, shared packages, PostgreSQL, human identity boundary, telemetry, SDK/demo boundary
 
-This document records planned mitigations, not proof that the system is secure. Controls remain unimplemented in Phase 0 and require tests, operational configuration, and review.
+This document records planned and incrementally implemented mitigations, not proof that the system
+is secure. Phase 5 implements strict runtime parsing, durable idempotency, initial decisions,
+bounded evidence, and a database-backed credential rate limit; operational controls and independent
+review remain incomplete.
 
 ## Security objectives and assets
 

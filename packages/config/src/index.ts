@@ -4,6 +4,8 @@ const nodeEnvironmentSchema = z.enum(['development', 'test', 'production']);
 const logLevelSchema = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
 const portSchema = z.coerce.number().int().min(1).max(65_535);
 const booleanEnvironmentSchema = z.enum(['true', 'false']).transform((value) => value === 'true');
+const rateLimitRequestsSchema = z.coerce.number().int().min(1).max(1_000).default(60);
+const rateLimitWindowSchema = z.coerce.number().int().min(1).max(3_600).default(60);
 
 const baseSchema = z.object({
   LOG_LEVEL: logLevelSchema,
@@ -17,6 +19,8 @@ const webSchema = baseSchema.extend({
 });
 
 const gatewaySchema = baseSchema.extend({
+  AUTHORIZATION_RATE_LIMIT_REQUESTS: rateLimitRequestsSchema,
+  AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS: rateLimitWindowSchema,
   GATEWAY_HOST: z.string().trim().min(1).max(255),
   GATEWAY_PORT: portSchema,
 });
@@ -44,7 +48,13 @@ export type BaseConfig = Readonly<{
 
 export type WebConfig = BaseConfig &
   Readonly<{ developmentAuthEnabled: boolean; origin: string; port: number }>;
-export type GatewayConfig = BaseConfig & Readonly<{ host: string; port: number }>;
+export type GatewayConfig = BaseConfig &
+  Readonly<{
+    authorizationRateLimitRequests: number;
+    authorizationRateLimitWindowSeconds: number;
+    host: string;
+    port: number;
+  }>;
 export type DatabaseConfig = Readonly<{ databaseUrl: string }>;
 
 export class ConfigurationError extends Error {
@@ -92,6 +102,8 @@ export function parseWebConfig(environment: NodeJS.ProcessEnv): WebConfig {
 export function parseGatewayConfig(environment: NodeJS.ProcessEnv): GatewayConfig {
   const values = parseWithSchema(gatewaySchema, environment);
   return Object.freeze({
+    authorizationRateLimitRequests: values.AUTHORIZATION_RATE_LIMIT_REQUESTS,
+    authorizationRateLimitWindowSeconds: values.AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS,
     environment: values.NODE_ENV,
     host: values.GATEWAY_HOST,
     logLevel: values.LOG_LEVEL,

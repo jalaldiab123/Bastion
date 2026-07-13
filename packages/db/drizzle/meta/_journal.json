@@ -36,6 +36,13 @@
       "when": 1783783715241,
       "tag": "0004_outstanding_mauler",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1783846919579,
+      "tag": "0005_spotty_hulk",
+      "breakpoints": true
     }
   ]
 }

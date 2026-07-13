@@ -31,6 +31,8 @@ describe('configuration parsing', () => {
       port: 3000,
     });
     expect(gateway).toEqual({
+      authorizationRateLimitRequests: 60,
+      authorizationRateLimitWindowSeconds: 60,
       environment: 'development',
       host: '127.0.0.1',
       logLevel: 'info',
@@ -38,6 +40,25 @@ describe('configuration parsing', () => {
     });
     expect(Object.isFrozen(web)).toBe(true);
     expect(Object.isFrozen(gateway)).toBe(true);
+  });
+
+  it('validates bounded authorization rate-limit configuration', () => {
+    expect(
+      parseGatewayConfig({
+        ...validEnvironment,
+        AUTHORIZATION_RATE_LIMIT_REQUESTS: '17',
+        AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS: '90',
+      }),
+    ).toMatchObject({
+      authorizationRateLimitRequests: 17,
+      authorizationRateLimitWindowSeconds: 90,
+    });
+    expect(() =>
+      parseGatewayConfig({ ...validEnvironment, AUTHORIZATION_RATE_LIMIT_REQUESTS: '0' }),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseGatewayConfig({ ...validEnvironment, AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS: '3601' }),
+    ).toThrow(ConfigurationError);
   });
 
   it('reports missing and invalid variable names without exposing values', () => {

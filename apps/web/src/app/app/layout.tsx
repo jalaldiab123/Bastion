@@ -53,6 +53,9 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
         {hasPermission(session.role, 'policies:view') ? (
           <Link href="/app/policies">Policies</Link>
         ) : null}
+        {hasPermission(session.role, 'authorization_decisions:view') ? (
+          <Link href="/app/authorization-decisions">Authorization Decisions</Link>
+        ) : null}
         {hasPermission(session.role, 'activity:view') ? (
           <Link href="/app/activity">Administrative Activity</Link>
         ) : null}

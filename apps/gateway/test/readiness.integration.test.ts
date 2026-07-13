@@ -20,8 +20,11 @@ describe('gateway PostgreSQL readiness integration', () => {
   it('reports ready using a real PostgreSQL connection', async () => {
     const server = buildServer({
       authenticateAgent: async () => ({ authenticated: false, reason: 'invalid_credential' }),
+      authorizeAgent: async () => ({ status: 'unauthenticated' }),
       checkDatabase: database.check,
       config: Object.freeze({
+        authorizationRateLimitRequests: 60,
+        authorizationRateLimitWindowSeconds: 60,
         environment: 'test',
         host: '127.0.0.1',
         logLevel: 'silent',
