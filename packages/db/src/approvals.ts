@@ -35,6 +35,7 @@ import {
   authorizationDecisions,
   authorizationRequests,
   environments,
+  executions,
   users,
 } from './schema.js';
 import {
@@ -94,6 +95,7 @@ export type ApprovalDetail = ApprovalListItem &
     authorizationDecisionId: string;
     authorizationRequestId: string;
     context: readonly Readonly<{ key: string; value: boolean | number | string | null }>[];
+    executionId: string | null;
     matchedRules: readonly AuthorizationMatchedRule[];
     policySnapshot: readonly AuthorizationPolicySnapshotItem[];
     resolvedAt: Date | null;
@@ -364,6 +366,7 @@ export async function listApprovalRequests(
         approvalRequestId: approvalRequests.id,
         createdAt: approvalRequests.createdAt,
         environmentName: environments.name,
+        executionId: executions.id,
         pendingExpiresAt: approvalRequests.pendingExpiresAt,
         reasonCode: authorizationDecisions.reasonCode,
         resourceType: authorizationRequests.resourceType,
@@ -401,6 +404,13 @@ export async function listApprovalRequests(
         and(
           eq(approvalResolutions.organizationId, organizationId),
           eq(approvalResolutions.approvalRequestId, approvalRequests.id),
+        ),
+      )
+      .leftJoin(
+        executions,
+        and(
+          eq(executions.organizationId, organizationId),
+          eq(executions.approvalRequestId, approvalRequests.id),
         ),
       )
       .where(
@@ -443,6 +453,7 @@ export async function getApprovalRequest(
         authorizationRequestId: approvalRequests.authorizationRequestId,
         createdAt: approvalRequests.createdAt,
         environmentName: environments.name,
+        executionId: executions.id,
         evaluatedPolicyCount: authorizationDecisions.evaluatedPolicyCount,
         matchedRuleCount: authorizationDecisions.matchedRuleCount,
         matchedRules: authorizationDecisions.matchedRules,
@@ -491,6 +502,13 @@ export async function getApprovalRequest(
           eq(approvalResolutions.approvalRequestId, approvalRequests.id),
         ),
       )
+      .leftJoin(
+        executions,
+        and(
+          eq(executions.organizationId, organizationId),
+          eq(executions.approvalRequestId, approvalRequests.id),
+        ),
+      )
       .where(
         and(
           eq(approvalRequests.organizationId, organizationId),
@@ -537,6 +555,7 @@ export async function getApprovalRequest(
         .map((key) => ({ key, value: contextResult.data[key] ?? null })),
       createdAt: row.createdAt,
       environmentName: row.environmentName,
+      executionId: row.executionId,
       matchedRules: evidence.matchedRules,
       pendingExpiresAt: row.pendingExpiresAt,
       policySnapshot: evidence.policySnapshot,

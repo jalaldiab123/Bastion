@@ -13,6 +13,8 @@ import {
   createDatabase,
   DEVELOPMENT_DEMO_ORGANIZATION_ID,
   environments,
+  executionResults,
+  executions,
   organizationMemberships,
   organizations,
   policies,
@@ -67,6 +69,24 @@ describe.sequential('development demo workspace seed', () => {
       .where(eq(authorizationDecisions.organizationId, DEVELOPMENT_DEMO_ORGANIZATION_ID));
     expect(new Set(decisions.map((decision) => decision.effect))).toEqual(
       new Set(['allow', 'deny', 'approval_required']),
+    );
+    expect(decisions).toHaveLength(8);
+
+    const executionRows = await database.db
+      .select({ decisionEffect: executions.decisionEffect, id: executions.id })
+      .from(executions)
+      .where(eq(executions.organizationId, DEVELOPMENT_DEMO_ORGANIZATION_ID));
+    expect(executionRows).toHaveLength(4);
+    expect(
+      executionRows.some((execution) => execution.decisionEffect === 'approval_required'),
+    ).toBe(true);
+    const resultRows = await database.db
+      .select({ outcome: executionResults.outcome })
+      .from(executionResults)
+      .where(eq(executionResults.organizationId, DEVELOPMENT_DEMO_ORGANIZATION_ID));
+    expect(resultRows).toHaveLength(3);
+    expect(new Set(resultRows.map((result) => result.outcome))).toEqual(
+      new Set(['succeeded', 'failed']),
     );
 
     const approvals = await database.db

@@ -1,6 +1,6 @@
 # Phase 6: Human Approval Lifecycle
 
-**Status:** Implemented locally; not committed
+**Status:** Completed and merged before Phase 7
 
 ## Scope and non-authority boundary
 
@@ -8,9 +8,10 @@ Phase 6 turns each newly committed `approval_required` authorization decision in
 durable approval request. It adds a tenant-scoped human queue, one immutable approval or rejection,
 derived expiry, and an agent-qualified lifecycle-status endpoint.
 
-Approval is informational workflow state. Bastion does not create an execution token, signed
-permit, bearer grant, grant-consumption endpoint, execution record, execution report, or tool
-invocation. Phase 7 must define its own operational revalidation before any execution-related work.
+Approval is informational workflow state. Phase 6 did not create an execution token, signed permit,
+bearer grant, grant-consumption endpoint, execution record, execution report, or tool invocation.
+Phase 7 subsequently added a separately authenticated, revalidated reporting lifecycle; it still
+does not create execution authority.
 
 ## Wire contracts
 

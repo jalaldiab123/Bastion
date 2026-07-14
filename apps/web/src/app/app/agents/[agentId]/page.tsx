@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
-import { getAgent, listAgentCredentials } from '@bastion/db';
+import { getAgent, listAgentCredentials, listRecentExecutionsForAgent } from '@bastion/db';
 import { EmptyState, PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../../server/page-session';
@@ -31,6 +31,9 @@ export default async function AgentDetailPage({
   const canViewCredentials = hasPermission(actorRole, 'agent_credentials:view');
   const credentials = canViewCredentials
     ? await listAgentCredentials(runtime.database, session, organizationId, agent.id)
+    : [];
+  const recentExecutions = hasPermission(actorRole, 'executions:view')
+    ? await listRecentExecutionsForAgent(runtime.database, session, organizationId, agent.id)
     : [];
   const canDisable = hasPermission(actorRole, 'agents:disable') && agent.status === 'active';
   const canReactivate =
@@ -168,6 +171,31 @@ export default async function AgentDetailPage({
                 </tbody>
               </table>
             </div>
+          )}
+        </section>
+      ) : null}
+      {hasPermission(actorRole, 'executions:view') ? (
+        <section>
+          <div className="panel-header">
+            <h2>Recent execution reports</h2>
+            <Link href="/app/executions">View all executions</Link>
+          </div>
+          <p>Agent-reported lifecycle state; Bastion did not execute or verify these actions.</p>
+          {recentExecutions.length === 0 ? (
+            <EmptyState title="No execution reports">
+              No execution has been reported for this agent.
+            </EmptyState>
+          ) : (
+            <ul>
+              {recentExecutions.map((execution) => (
+                <li key={execution.executionId}>
+                  <Link href={`/app/executions/${execution.executionId}`}>
+                    {execution.tool} / {execution.action}
+                  </Link>{' '}
+                  <StatusBadge status={execution.status} /> · {execution.startedAt.toLocaleString()}
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       ) : null}

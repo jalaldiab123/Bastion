@@ -117,4 +117,20 @@ describe('structured logger', () => {
     expect(output).not.toContain('policy-document-sentinel');
     expect(output).not.toContain('simulation-attributes-sentinel');
   });
+
+  it('redacts execution references and result metadata', () => {
+    const { destination, lines } = captureLogs();
+    const logger = createLogger(
+      { environment: 'test', level: 'info', service: 'logger-test' },
+      destination,
+    );
+    logger.info({
+      externalReference: 'external-reference-sentinel',
+      execution: { resultMetadata: 'result-metadata-sentinel' },
+    });
+    const output = lines.join('');
+    expect(output).toContain(REDACTED_VALUE);
+    expect(output).not.toContain('external-reference-sentinel');
+    expect(output).not.toContain('result-metadata-sentinel');
+  });
 });

@@ -3,7 +3,10 @@ import {
   authenticateAgentCredential,
   authorizeAgentAction,
   createDatabase,
+  getAgentExecutionStatus,
   getAgentApprovalStatus,
+  reportAgentExecutionResult,
+  startAgentExecution,
 } from '@bastion/db';
 import { createLogger } from '@bastion/observability';
 
@@ -40,7 +43,29 @@ async function main(): Promise<void> {
         maximumRequests: config.approvalStatusRateLimitRequests,
         windowSeconds: config.approvalStatusRateLimitWindowSeconds,
       }),
+    getExecutionStatus: (executionId, rawToken) =>
+      getAgentExecutionStatus(database, rawToken, executionId, {
+        maximumRequests: config.executionStatusRateLimitRequests,
+        windowSeconds: config.executionStatusRateLimitWindowSeconds,
+      }),
     logger,
+    reportExecutionResult: ({ body, executionId, idempotencyKey, rawToken }) =>
+      reportAgentExecutionResult(database, rawToken, executionId, idempotencyKey, body, {
+        maximumRequests: config.executionWriteRateLimitRequests,
+        windowSeconds: config.executionWriteRateLimitWindowSeconds,
+      }),
+    startExecution: ({ body, idempotencyKey, rawToken }) =>
+      startAgentExecution(
+        database,
+        rawToken,
+        idempotencyKey,
+        body,
+        {
+          maximumRequests: config.executionWriteRateLimitRequests,
+          windowSeconds: config.executionWriteRateLimitWindowSeconds,
+        },
+        { allowStartTtlSeconds: config.executionStartTtlSeconds },
+      ),
   });
   let shuttingDown = false;
 

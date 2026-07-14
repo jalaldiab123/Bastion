@@ -17,6 +17,9 @@ const STATUS_TONES: Readonly<Record<string, StatusTone>> = {
   draft: 'info',
   expired: 'neutral',
   pending: 'pending',
+  started: 'info',
+  succeeded: 'success',
+  failed: 'danger',
 };
 
 function humanizeStatus(value: string): string {
@@ -123,6 +126,7 @@ export type IconName =
   | 'chevron'
   | 'decisions'
   | 'environments'
+  | 'executions'
   | 'layers'
   | 'lock'
   | 'members'
@@ -158,6 +162,12 @@ const ICON_PATHS: Readonly<Record<IconName, ReactNode>> = {
     <>
       <path d="M4 18h16M6 18V8l6-4 6 4v10" />
       <path d="M10 18v-5h4v5" />
+    </>
+  ),
+  executions: (
+    <>
+      <path d="M5 4h14v16H5z" />
+      <path d="m9 9 3 3-3 3m5 0h2" />
     </>
   ),
   layers: (

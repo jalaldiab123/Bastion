@@ -7,13 +7,15 @@ This document records planned and incrementally implemented mitigations, not pro
 is secure. Phase 5 implements strict runtime parsing, durable idempotency, initial decisions,
 bounded evidence, and a database-backed credential rate limit. Phase 6 adds atomic approval
 creation, immutable resolution, expiry, tenant/agent-scoped reads, and a separate polling rate limit;
+Phase 7 adds credential-authenticated, tenant-scoped agent execution assertions with one start and
+one terminal result, separate rate limits, and no execution authority;
 operational controls and independent review remain incomplete.
 
 ## Security objectives and assets
 
-Primary objectives are correct deny-by-default decisions; tenant isolation; authentic agent and human identities; integrity and single-use semantics of approvals; confidentiality of API keys and sensitive proposals; availability that fails closed; and complete, attributable, tamper-evident-oriented audit evidence.
+Primary objectives are correct deny-by-default decisions; tenant isolation; authentic agent and human identities; integrity and single-use semantics of approvals and execution reports; confidentiality of API keys and sensitive proposals; availability that fails closed; and complete, attributable, tamper-evident-oriented audit evidence.
 
-Assets include agent API-key material/verifiers; human sessions and membership/permission state; organization, agent, environment, vendor, and policy configuration; immutable policy versions; action proposals and canonical digests; decisions and approvals; idempotency state; audit events; encryption/pepper/signing secrets; logs/traces; and service/database availability.
+Assets include agent API-key material/verifiers; human sessions and membership/permission state; organization, agent, environment, vendor, and policy configuration; immutable policy versions; action proposals and canonical digests; decisions, approvals, and agent-reported execution state; idempotency state; audit events; encryption/pepper/signing secrets; logs/traces; and service/database availability.
 
 ## Assumptions and trust model
 
@@ -69,7 +71,7 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** The agent receives/retries an allow and invokes a customer tool more than once despite a single Bastion decision.
 - **Affected assets:** Customer business systems and, in future use cases, financial/irreversible effects.
-- **Planned mitigation:** Stable decision/request IDs and request digest; SDK guidance to require terminal exact `allow`, pass a customer-tool idempotency key, and record execution state externally; demo execution remains a local simulation.
+- **Planned mitigation:** Stable decision/request IDs and request digest; exactly one Bastion execution record per decision; independent start/result idempotency; one terminal result; SDK guidance to require an eligible decision and customer-tool idempotency; demo reports remain synthetic.
 - **Residual risk:** Bastion is not on the execution path and cannot guarantee executor behavior or exactly-once effects.
 - **Deferred work:** Tool-side receipt protocol, signed authorization grants with audience/expiry, execution acknowledgements, connectors—only with a separately threat-modeled product expansion.
 
@@ -124,7 +126,7 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** Authorization headers, raw keys, cookies, invoice descriptions, labels, or full request bodies enter operational or audit systems.
 - **Affected assets:** Credentials, customer confidential data, privacy obligations.
-- **Planned mitigation:** Never log bodies/headers by default; allowlisted structured fields; recursive centralized redaction before serialization; safe reason codes/digests; separate audit contract; public error minimization; tests with sentinel secrets; restricted telemetry access/retention.
+- **Planned mitigation:** Never log bodies/headers by default; allowlisted structured fields; recursive centralized redaction before serialization; safe reason codes/digests; execution references/result metadata excluded from logs; separate audit contract; public error minimization; tests with sentinel secrets; restricted telemetry access/retention.
 - **Residual risk:** New fields, third-party middleware, stack traces, database logs, support tooling, and pre-redaction instrumentation.
 - **Deferred work:** Data loss prevention scanning, field-level retention controls/tokenization, customer-managed export, formal data inventory/privacy review.
 
@@ -164,7 +166,7 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** An agent credential for one environment/tool/action gets Bastion to authorize another, or a caller treats an approval/decision intended for one executor/audience as authority elsewhere.
 - **Affected assets:** Authorization scope and external customer tools.
-- **Planned mitigation:** Bind credential → organization/agent/environment; exact tool/action targets; include audience/context and canonical digest in decision; scoped status retrieval; deny unknown tools/actions; SDK requires matching IDs/digest; no execution capability in Bastion.
+- **Planned mitigation:** Bind credential → organization/agent/environment; exact tool/action targets; include audience/context and canonical digest in decision; scoped status retrieval; deny unknown tools/actions; SDK requires matching IDs/digest; no execution authority in Bastion. Phase 7 reports are accepted only from the same agent scope and are not permits.
 - **Residual risk:** External tools cannot currently cryptographically verify a Bastion result and may trust caller-provided claims.
 - **Deferred work:** Audience-bound signed grants/receipts, workload identity, tool adapter protocol, executor acknowledgement.
 
@@ -187,7 +189,7 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 - **Planned mitigation:** Validate/canonicalize the immutable proposal; the versioned request digest
   covers material envelope fields and optional bounded approval context; reviewer sees typed safe
   context and exact stored policy evidence; changed content conflicts under the same idempotency key
-  and requires a new request. Phase 6 deliberately issues no execution authority.
+  and requires a new request. Phase 7 binds a report to that exact decision but still issues no execution authority.
 - **Residual risk:** Bastion cannot observe the actual external invocation; canonicalization bugs or an untrusted executor can ignore the binding.
 - **Deferred work:** Tool-side verification of audience-bound signed authorization grant and execution receipt; independent connector only if product scope changes.
 
@@ -199,9 +201,24 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 - **Residual risk:** Maintainer/CI compromise, malicious upstream, misconfigured deployment, and zero-days.
 - **Deferred work:** Provenance/SBOM/signing, hermetic builds, dependency policy, runtime integrity controls, external assessment.
 
+### T19 — Forged or misleading execution report (S/T/R)
+
+- **Threat:** A compromised or buggy agent reports an execution that never happened, reports the
+  wrong outcome, or attaches misleading external references/result metadata.
+- **Affected assets:** Operational lifecycle history, investigations, customer trust, and downstream
+  automation that might incorrectly treat a report as proof.
+- **Planned mitigation:** Current locked credential/tenant/agent revalidation; one execution per
+  exact eligible decision; one insert-only terminal result; bounded typed metadata; reporting
+  credential provenance; tenant-scoped views; explicit UI and documentation that reports are agent
+  assertions and Bastion did not execute or independently verify them.
+- **Residual risk:** The authenticated agent is the source of the assertion and can lie or be wrong;
+  database records prove receipt by Bastion, not the external side effect.
+- **Deferred work:** Independently verifiable tool receipts, signed executor attestations, native
+  connectors, anomaly detection, retention/export policy, and investigation tooling.
+
 ## Abuse and failure cases to test
 
-Before MVP acceptance, automated testing must cover two-tenant known-ID access; revoked/expired/wrong-agent keys; same/different-payload idempotency retries; policy input type/missing/boundary cases; evaluator error/default deny; overlapping effects; oversized/deep payload rejection; cross-agent status reads; approval authorization, expiry, reuse and concurrency; changed request digest; redaction sentinel leakage; audit/state atomicity; and database/telemetry failure behavior.
+Before MVP acceptance, automated testing must cover two-tenant known-ID access; revoked/expired/wrong-agent keys; same/different-payload idempotency retries; policy input type/missing/boundary cases; evaluator error/default deny; overlapping effects; oversized/deep payload rejection; cross-agent status reads; approval authorization, expiry, reuse and concurrency; execution eligibility, one-start/one-result uniqueness, rotated credentials, lock races and result privacy; changed request digest; redaction sentinel leakage; audit/state atomicity; and database/telemetry failure behavior.
 
 ## Review triggers
 

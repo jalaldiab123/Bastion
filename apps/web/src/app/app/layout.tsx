@@ -53,6 +53,9 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
         ...(hasPermission(session.role, 'approvals:view')
           ? [{ href: '/app/approvals', icon: 'approvals' as const, label: 'Approvals' }]
           : []),
+        ...(hasPermission(session.role, 'executions:view')
+          ? [{ href: '/app/executions', icon: 'executions' as const, label: 'Executions' }]
+          : []),
       ],
     },
     {

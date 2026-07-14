@@ -78,6 +78,14 @@ export default async function AuthorizationDecisionPage({
               {decision.decidedAt.toLocaleString()}
             </time>
           </dd>
+          <dt>Execution report</dt>
+          <dd>
+            {decision.executionId === null ? (
+              'Not started'
+            ) : (
+              <Link href={`/app/executions/${decision.executionId}`}>{decision.executionId}</Link>
+            )}
+          </dd>
         </dl>
         {decision.defaulted ? <p>Default deny applied.</p> : null}
         {decision.systemFailure ? (

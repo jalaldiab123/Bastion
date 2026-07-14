@@ -47,6 +47,7 @@ function detail(status: 'approved' | 'expired' | 'pending' | 'rejected' = 'pendi
     createdAt: new Date('2026-07-13T10:00:00.000Z'),
     credential: 'credential-sentinel',
     environmentName: 'Sandbox',
+    executionId: null,
     idempotencyKey: 'idempotency-sentinel',
     matchedRules: [
       {

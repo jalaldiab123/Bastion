@@ -3,7 +3,8 @@
 This package contains PostgreSQL/Drizzle connectivity, migration infrastructure, and the Phase 2
 human identity, tenant administration, Phase 3 agent credentials, Phase 4 policy/version
 persistence, Phase 5 durable authorization, and the Phase 6 approval lifecycle. It does not contain
-execution authority, execution reporting, SDK, or agent-action audit entities.
+execution authority, SDK behavior, or a complete agent-action audit timeline. Phase 7 adds bounded
+agent-reported execution lifecycle records without tool execution.
 
 The `system_migration_probe` table exists solely to validate generated migrations in Phase 1. Once
 applied, its migration must not be edited; future changes require a new reviewed migration.
@@ -60,10 +61,19 @@ historical Phase 5 decisions are backfilled. The application transaction enforce
 post-deployment invariant that every newly committed approval-required decision has exactly one
 approval request.
 
+Migration `0007` adds `executions`, insert-only `execution_results`, and independent durable
+execution-write and execution-status rate-limit tables. Composite restrictive foreign keys bind an
+execution to one tenant, environment, agent, authorization request/decision, reporting credential,
+and the exact approved resolution when approval is required. Unique constraints enforce one
+execution per decision and one result per execution. Raw credentials, idempotency keys, request
+attributes, and request bodies are absent. The application revalidates eligibility and current
+identity under locks; the schema does not make an execution report independent proof of an external
+side effect.
+
 The development seed refuses non-loopback databases without an environment-variable bypass and
 requires development authentication to be enabled. It creates five synthetic identities and the
 Northstar Labs — Demo tenant with environments, memberships, agents, verifier-only credential
-metadata, policies, decisions, approval states, and safe administrative events. It creates no raw
-agent credential and executes no action. Rerunning it updates deterministic synthetic display data
+metadata, policies, decisions, approval states, four execution lifecycle examples, and safe
+administrative events. It creates no raw agent credential and executes no action. Rerunning it updates deterministic synthetic display data
 but never reactivates a disabled user. Never run these commands against an unknown or production
 database. Local values are synthetic and live in the ignored `.env` copied from `.env.example`.

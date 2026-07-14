@@ -93,6 +93,14 @@ export default async function ApprovalDetailPage({
               ? 'Not resolved'
               : `${approval.resolvedByDisplayName} · ${approval.resolvedByRole ?? 'unknown role'}`}
           </dd>
+          <dt>Execution report</dt>
+          <dd>
+            {approval.executionId === null ? (
+              'Not started'
+            ) : (
+              <Link href={`/app/executions/${approval.executionId}`}>{approval.executionId}</Link>
+            )}
+          </dd>
         </dl>
       </section>
       <section className="panel">

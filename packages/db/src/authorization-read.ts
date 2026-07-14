@@ -15,7 +15,13 @@ import {
 import { authorizationPolicySnapshotHash } from './authorization.js';
 import type { SessionContext } from './domain.js';
 import type { DatabaseRuntime } from './index.js';
-import { agents, authorizationDecisions, authorizationRequests, environments } from './schema.js';
+import {
+  agents,
+  authorizationDecisions,
+  authorizationRequests,
+  environments,
+  executions,
+} from './schema.js';
 import { authorizeTenantRead } from './tenant-access.js';
 
 export const AUTHORIZATION_DECISION_PAGE_SIZE = 25;
@@ -44,6 +50,7 @@ export type AuthorizationDecisionPage = Readonly<{
 export type AuthorizationDecisionDetail = AuthorizationDecisionListItem &
   Readonly<{
     engineVersion: string;
+    executionId: string | null;
     matchedRules: readonly AuthorizationMatchedRule[];
     policySnapshot: readonly AuthorizationPolicySnapshotItem[];
   }>;
@@ -110,6 +117,7 @@ export async function listAuthorizationDecisions(
         defaulted: authorizationDecisions.defaulted,
         effect: authorizationDecisions.effect,
         environmentName: environments.name,
+        executionId: executions.id,
         reasonCode: authorizationDecisions.reasonCode,
         requestId: authorizationRequests.id,
         resourceType: authorizationRequests.resourceType,
@@ -136,6 +144,13 @@ export async function listAuthorizationDecisions(
         and(
           eq(environments.organizationId, organizationId),
           eq(environments.id, authorizationDecisions.environmentId),
+        ),
+      )
+      .leftJoin(
+        executions,
+        and(
+          eq(executions.organizationId, organizationId),
+          eq(executions.authorizationDecisionId, authorizationDecisions.id),
         ),
       )
       .where(eq(authorizationDecisions.organizationId, organizationId))
@@ -171,6 +186,7 @@ export async function getAuthorizationDecision(
         effect: authorizationDecisions.effect,
         engineVersion: authorizationDecisions.engineVersion,
         environmentName: environments.name,
+        executionId: executions.id,
         evaluatedPolicyCount: authorizationDecisions.evaluatedPolicyCount,
         matchedRuleCount: authorizationDecisions.matchedRuleCount,
         matchedRules: authorizationDecisions.matchedRules,
@@ -204,6 +220,13 @@ export async function getAuthorizationDecision(
           eq(environments.id, authorizationDecisions.environmentId),
         ),
       )
+      .leftJoin(
+        executions,
+        and(
+          eq(executions.organizationId, organizationId),
+          eq(executions.authorizationDecisionId, authorizationDecisions.id),
+        ),
+      )
       .where(
         and(
           eq(authorizationDecisions.organizationId, organizationId),
@@ -222,6 +245,7 @@ export async function getAuthorizationDecision(
       defaulted: row.defaulted,
       effect: row.effect,
       engineVersion: row.engineVersion,
+      executionId: row.executionId,
       environmentName: row.environmentName,
       matchedRules: evidence.matchedRules,
       policySnapshot: evidence.policySnapshot,

@@ -15,6 +15,14 @@ const approvalStatusRateLimitRequestsSchema = z.coerce
   .max(1_000)
   .default(120);
 const approvalStatusRateLimitWindowSchema = z.coerce.number().int().min(1).max(3_600).default(60);
+const executionStartTtlSchema = z.coerce.number().int().min(60).max(86_400).default(900);
+const executionWriteRateLimitRequestsSchema = z.coerce.number().int().min(1).max(1_000).default(60);
+const executionStatusRateLimitRequestsSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(1_000)
+  .default(120);
 
 const baseSchema = z.object({
   LOG_LEVEL: logLevelSchema,
@@ -35,6 +43,11 @@ const gatewaySchema = baseSchema.extend({
   APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS: approvalStatusRateLimitWindowSchema,
   AUTHORIZATION_RATE_LIMIT_REQUESTS: rateLimitRequestsSchema,
   AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS: rateLimitWindowSchema,
+  EXECUTION_START_TTL_SECONDS: executionStartTtlSchema,
+  EXECUTION_STATUS_RATE_LIMIT_REQUESTS: executionStatusRateLimitRequestsSchema,
+  EXECUTION_STATUS_RATE_LIMIT_WINDOW_SECONDS: rateLimitWindowSchema,
+  EXECUTION_WRITE_RATE_LIMIT_REQUESTS: executionWriteRateLimitRequestsSchema,
+  EXECUTION_WRITE_RATE_LIMIT_WINDOW_SECONDS: rateLimitWindowSchema,
   GATEWAY_HOST: z.string().trim().min(1).max(255),
   GATEWAY_PORT: portSchema,
 });
@@ -75,6 +88,11 @@ export type GatewayConfig = BaseConfig &
     approvalStatusRateLimitWindowSeconds: number;
     authorizationRateLimitRequests: number;
     authorizationRateLimitWindowSeconds: number;
+    executionStartTtlSeconds: number;
+    executionStatusRateLimitRequests: number;
+    executionStatusRateLimitWindowSeconds: number;
+    executionWriteRateLimitRequests: number;
+    executionWriteRateLimitWindowSeconds: number;
     host: string;
     port: number;
   }>;
@@ -138,6 +156,11 @@ export function parseGatewayConfig(environment: NodeJS.ProcessEnv): GatewayConfi
     approvalStatusRateLimitWindowSeconds: values.APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS,
     authorizationRateLimitRequests: values.AUTHORIZATION_RATE_LIMIT_REQUESTS,
     authorizationRateLimitWindowSeconds: values.AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS,
+    executionStartTtlSeconds: values.EXECUTION_START_TTL_SECONDS,
+    executionStatusRateLimitRequests: values.EXECUTION_STATUS_RATE_LIMIT_REQUESTS,
+    executionStatusRateLimitWindowSeconds: values.EXECUTION_STATUS_RATE_LIMIT_WINDOW_SECONDS,
+    executionWriteRateLimitRequests: values.EXECUTION_WRITE_RATE_LIMIT_REQUESTS,
+    executionWriteRateLimitWindowSeconds: values.EXECUTION_WRITE_RATE_LIMIT_WINDOW_SECONDS,
     environment: values.NODE_ENV,
     host: values.GATEWAY_HOST,
     logLevel: values.LOG_LEVEL,

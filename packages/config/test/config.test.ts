@@ -42,6 +42,11 @@ describe('configuration parsing', () => {
       approvalStatusRateLimitWindowSeconds: 60,
       authorizationRateLimitRequests: 60,
       authorizationRateLimitWindowSeconds: 60,
+      executionStartTtlSeconds: 900,
+      executionStatusRateLimitRequests: 120,
+      executionStatusRateLimitWindowSeconds: 60,
+      executionWriteRateLimitRequests: 60,
+      executionWriteRateLimitWindowSeconds: 60,
       environment: 'development',
       host: '127.0.0.1',
       logLevel: 'info',
@@ -91,6 +96,31 @@ describe('configuration parsing', () => {
     ).toThrow(ConfigurationError);
     expect(() =>
       parseWebConfig({ ...validEnvironment, APPROVAL_VALIDITY_TTL_SECONDS: '86401' }),
+    ).toThrow(ConfigurationError);
+  });
+
+  it('validates bounded execution timing and rate-limit configuration', () => {
+    expect(
+      parseGatewayConfig({
+        ...validEnvironment,
+        EXECUTION_START_TTL_SECONDS: '60',
+        EXECUTION_STATUS_RATE_LIMIT_REQUESTS: '9',
+        EXECUTION_STATUS_RATE_LIMIT_WINDOW_SECONDS: '45',
+        EXECUTION_WRITE_RATE_LIMIT_REQUESTS: '7',
+        EXECUTION_WRITE_RATE_LIMIT_WINDOW_SECONDS: '30',
+      }),
+    ).toMatchObject({
+      executionStartTtlSeconds: 60,
+      executionStatusRateLimitRequests: 9,
+      executionStatusRateLimitWindowSeconds: 45,
+      executionWriteRateLimitRequests: 7,
+      executionWriteRateLimitWindowSeconds: 30,
+    });
+    expect(() =>
+      parseGatewayConfig({ ...validEnvironment, EXECUTION_START_TTL_SECONDS: '59' }),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseGatewayConfig({ ...validEnvironment, EXECUTION_STATUS_RATE_LIMIT_REQUESTS: '1001' }),
     ).toThrow(ConfigurationError);
   });
 
