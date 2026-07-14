@@ -4,7 +4,7 @@ import nextVitals from 'eslint-config-next/core-web-vitals';
 import nextTypeScript from 'eslint-config-next/typescript';
 import tseslint from 'typescript-eslint';
 
-const webFiles = ['apps/web/**/*.{js,mjs,ts,tsx}'];
+const webFiles = ['apps/{web,marketing}/**/*.{js,mjs,ts,tsx}'];
 
 export default tseslint.config(
   {
@@ -75,6 +75,38 @@ export default tseslint.config(
                 'next',
               ],
               message: 'The policy engine must remain pure and free of I/O/framework dependencies.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['apps/marketing/**/*.{js,mjs,ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@bastion/audit',
+                '@bastion/auth',
+                '@bastion/config',
+                '@bastion/db',
+                '@bastion/observability',
+                '@bastion/policy-engine',
+                '@bastion/shared',
+                'drizzle-orm',
+                'drizzle-orm/*',
+                'pg',
+              ],
+              message:
+                'The public marketing site may import visual UI only, never private services.',
+            },
+            {
+              regex: '^(?:.*/)?apps/(?:web|gateway)(?:/|$)',
+              message: 'The public marketing site must not reach into private application code.',
             },
           ],
         },

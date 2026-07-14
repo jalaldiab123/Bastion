@@ -73,3 +73,4 @@ export {
 export * from './authorization-read.js';
 export * from './schema.js';
 export * from './seed-development.js';
+export * from './seed-demo.js';

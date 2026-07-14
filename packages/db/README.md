@@ -15,7 +15,7 @@ From the repository root:
 ```bash
 pnpm db:generate  # generate reviewed SQL from src/schema.ts
 pnpm db:migrate   # apply committed migrations
-pnpm db:seed:development # seed five synthetic local identities idempotently
+pnpm db:seed:development # seed identities and the synthetic demo workspace idempotently
 pnpm db:check     # run a safe SELECT 1 connectivity probe
 ```
 
@@ -61,6 +61,9 @@ post-deployment invariant that every newly committed approval-required decision 
 approval request.
 
 The development seed refuses non-loopback databases without an environment-variable bypass and
-requires development authentication to be enabled. Rerunning it updates synthetic display data but
-never reactivates a disabled user. Never run these commands against an unknown or production database.
-Local values are synthetic and live in the ignored `.env` copied from `.env.example`.
+requires development authentication to be enabled. It creates five synthetic identities and the
+Northstar Labs — Demo tenant with environments, memberships, agents, verifier-only credential
+metadata, policies, decisions, approval states, and safe administrative events. It creates no raw
+agent credential and executes no action. Rerunning it updates deterministic synthetic display data
+but never reactivates a disabled user. Never run these commands against an unknown or production
+database. Local values are synthetic and live in the ignored `.env` copied from `.env.example`.

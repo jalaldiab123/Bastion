@@ -29,6 +29,7 @@ describe('configuration parsing', () => {
 
     expect(web).toEqual({
       approvalValidityTtlSeconds: 900,
+      demoModeEnabled: false,
       developmentAuthEnabled: true,
       environment: 'development',
       logLevel: 'info',
@@ -139,6 +140,28 @@ describe('configuration parsing', () => {
         DEV_AUTH_ENABLED: 'true',
         NODE_ENV: 'production',
         WEB_ORIGIN: 'https://bastion.example',
+      }),
+    ).toThrow(ConfigurationError);
+  });
+
+  it('enables demo mode only with explicit development authentication in development', () => {
+    expect(parseWebConfig({ ...validEnvironment, BASTION_DEMO_MODE: 'true' })).toMatchObject({
+      demoModeEnabled: true,
+    });
+    expect(() =>
+      parseWebConfig({
+        ...validEnvironment,
+        BASTION_DEMO_MODE: 'true',
+        NODE_ENV: 'production',
+        DEV_AUTH_ENABLED: 'false',
+        WEB_ORIGIN: 'https://bastion.example',
+      }),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseWebConfig({
+        ...validEnvironment,
+        BASTION_DEMO_MODE: 'true',
+        DEV_AUTH_ENABLED: 'false',
       }),
     ).toThrow(ConfigurationError);
   });

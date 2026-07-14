@@ -3,10 +3,16 @@ import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { hasPermission } from '@bastion/auth';
-import { listAvailableOrganizations } from '@bastion/db';
+import {
+  DEVELOPMENT_DEMO_ORGANIZATION_ID,
+  listAvailableOrganizations,
+  listOrganizationEnvironments,
+} from '@bastion/db';
+import { BastionWordmark, Icon, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../server/page-session';
 import { getWebRuntime } from '../../server/runtime';
+import { AppNavigation, type NavigationGroup } from './app-navigation';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,62 +21,140 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
   if (session === null) redirect('/login');
   if (session.activeOrganization === undefined || session.role === undefined)
     redirect('/onboarding');
-  const organizations = await listAvailableOrganizations(getWebRuntime().database, session);
+  const runtime = getWebRuntime();
+  const [organizations, environments] = await Promise.all([
+    listAvailableOrganizations(runtime.database, session),
+    listOrganizationEnvironments(runtime.database, session, session.activeOrganization.id),
+  ]);
+  const activeEnvironmentCount = environments.filter(
+    (environment) => environment.status === 'active',
+  ).length;
+  const isDemoWorkspace =
+    runtime.config.demoModeEnabled &&
+    session.activeOrganization.id === DEVELOPMENT_DEMO_ORGANIZATION_ID;
+  const navigationGroups: NavigationGroup[] = [
+    {
+      label: 'Overview',
+      items: [{ href: '/app', icon: 'overview', label: 'Organization overview' }],
+    },
+    {
+      label: 'Operations',
+      items: [
+        { href: '/app/agents', icon: 'agents', label: 'Agents' },
+        ...(hasPermission(session.role, 'authorization_decisions:view')
+          ? [
+              {
+                href: '/app/authorization-decisions',
+                icon: 'decisions' as const,
+                label: 'Authorization decisions',
+              },
+            ]
+          : []),
+        ...(hasPermission(session.role, 'approvals:view')
+          ? [{ href: '/app/approvals', icon: 'approvals' as const, label: 'Approvals' }]
+          : []),
+      ],
+    },
+    {
+      label: 'Control',
+      items: [
+        ...(hasPermission(session.role, 'policies:view')
+          ? [{ href: '/app/policies', icon: 'policies' as const, label: 'Policies' }]
+          : []),
+        ...(hasPermission(session.role, 'policies:simulate')
+          ? [
+              {
+                href: '/app/policies/simulator',
+                icon: 'activity' as const,
+                label: 'Policy simulator',
+              },
+            ]
+          : []),
+        { href: '/app/environments', icon: 'environments', label: 'Environments' },
+      ],
+    },
+    {
+      label: 'Organization',
+      items: [
+        { href: '/app/members', icon: 'members', label: 'Members' },
+        ...(hasPermission(session.role, 'activity:view')
+          ? [{ href: '/app/activity', icon: 'activity' as const, label: 'Activity' }]
+          : []),
+      ],
+    },
+  ];
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <div>
-          <p className="eyebrow">Bastion control plane</p>
-          <strong>{session.displayName}</strong> · {session.role}
+      <aside className="app-sidebar">
+        <Link aria-label="Bastion overview" className="app-sidebar__logo" href="/app">
+          <BastionWordmark />
+        </Link>
+        <div className="organization-context">
+          <span>Active organization</span>
+          <strong>{session.activeOrganization.name}</strong>
+          <StatusBadge status="active">{session.role.replaceAll('_', ' ')}</StatusBadge>
+          {isDemoWorkspace ? <StatusBadge status="draft">Demo workspace</StatusBadge> : null}
         </div>
-        <form
-          action="/api/control-plane/organizations/switch"
-          method="post"
-          className="inline-form"
-        >
-          <label htmlFor="organizationId">Active organization</label>
-          <select
-            id="organizationId"
-            name="organizationId"
-            defaultValue={session.activeOrganization.id}
-            required
+        <AppNavigation groups={navigationGroups} />
+        <div className="app-sidebar__footer">
+          <div className="current-user">
+            <span aria-hidden="true">{session.displayName.slice(0, 1).toUpperCase()}</span>
+            <div>
+              <strong>{session.displayName}</strong>
+              <small>{session.role.replaceAll('_', ' ')}</small>
+            </div>
+          </div>
+          <form action="/api/auth/logout" method="post">
+            <button className="button-icon" title="Sign out" type="submit">
+              <span className="sr-only">Sign out</span>↗
+            </button>
+          </form>
+        </div>
+      </aside>
+      <div className="app-workspace">
+        <header className="app-topbar">
+          <details className="mobile-app-navigation">
+            <summary aria-label="Open control plane navigation">
+              <Icon name="menu" />
+            </summary>
+            <div>
+              <AppNavigation groups={navigationGroups} />
+            </div>
+          </details>
+          <Link className="mobile-app-logo" href="/app">
+            <BastionWordmark />
+          </Link>
+          <div className="runtime-context" aria-label="Active control context">
+            {isDemoWorkspace ? <span className="demo-mode-pill">Demo mode</span> : null}
+            <span className="environment-count">
+              <span aria-hidden="true" />
+              {activeEnvironmentCount} active environment{activeEnvironmentCount === 1 ? '' : 's'}
+            </span>
+          </div>
+          <form
+            action="/api/control-plane/organizations/switch"
+            className="organization-switcher"
+            method="post"
           >
-            {organizations.map((organization) => (
-              <option key={organization.id} value={organization.id}>
-                {organization.name}
-              </option>
-            ))}
-          </select>
-          <button type="submit">Switch</button>
-        </form>
-      </header>
-      <nav aria-label="Control plane">
-        <Link href="/app">Organization</Link>
-        <Link href="/app/members">Members</Link>
-        <Link href="/app/environments">Environments</Link>
-        <Link href="/app/agents">Agents</Link>
-        {hasPermission(session.role, 'policies:view') ? (
-          <Link href="/app/policies">Policies</Link>
-        ) : null}
-        {hasPermission(session.role, 'authorization_decisions:view') ? (
-          <Link href="/app/authorization-decisions">Authorization Decisions</Link>
-        ) : null}
-        {hasPermission(session.role, 'approvals:view') ? (
-          <Link href="/app/approvals">Approvals</Link>
-        ) : null}
-        {hasPermission(session.role, 'activity:view') ? (
-          <Link href="/app/activity">Administrative Activity</Link>
-        ) : null}
-      </nav>
-      <main>{children}</main>
-      <footer>
-        <form action="/api/auth/logout" method="post" className="inline-form">
-          <button type="submit" className="secondary">
-            Sign out
-          </button>
-        </form>
-      </footer>
+            <label htmlFor="organizationId">Organization</label>
+            <select
+              defaultValue={session.activeOrganization.id}
+              id="organizationId"
+              name="organizationId"
+              required
+            >
+              {organizations.map((organization) => (
+                <option key={organization.id} value={organization.id}>
+                  {organization.name}
+                </option>
+              ))}
+            </select>
+            <button type="submit">Switch</button>
+          </form>
+        </header>
+        <main className="app-content">{children}</main>
+      </div>
     </div>
   );
 }

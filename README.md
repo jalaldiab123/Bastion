@@ -1,8 +1,9 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This branch contains the **Phase 6 human approval
-foundation**. It is still an unfinished development build, not a production-ready product.
+audit platform for enterprise AI agents. This branch adds the **Phase 6.5 two-website product
+experience** to the completed Phase 6 foundation. It remains an unfinished development build, not a
+production-ready product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
 development identities, verifier-backed server sessions, login/logout, organization bootstrap and
@@ -14,7 +15,12 @@ agent-scoped idempotency, PostgreSQL rate limits, safe decision evidence views, 
 requests, immutable human resolutions, and agent-scoped status polling. The human
 identity adapter is for local development only and is rejected by production configuration. Bastion
 does not execute actions, issue execution permits, provide enterprise identity, provide SDK
-behavior, or provide the invoice demo.
+behavior, or connect its synthetic invoice examples to a payment processor.
+
+The monorepo now contains exactly two websites: the private customer control plane in `apps/web` and
+the public, static-content-only marketing site in `apps/marketing`. `apps/gateway` remains an API
+service. A visual-only `packages/ui` package shares Bastion tokens and presentation primitives; it
+contains no authentication, authorization, database, tenant, credential, or gateway behavior.
 
 Nothing in this repository should be represented as secure, compliant, certified, immutable, or
 production-ready. Bastion does not execute customer tools or connect to banks/payment processors.
@@ -51,16 +57,59 @@ pnpm dev
 
 The root command builds shared packages, then starts their TypeScript watchers alongside:
 
-- Web control-plane shell: <http://127.0.0.1:3000>
-- Runtime gateway shell: <http://127.0.0.1:3001>
+- Private paid-firm application: <http://localhost:3000>
+- Runtime API gateway: <http://localhost:3001>
+- Public marketing website: <http://localhost:3002>
 
 The web port uses Next.js's native `PORT` variable. The gateway uses `GATEWAY_HOST` and
 `GATEWAY_PORT`. Both applications validate their required server environment at startup; missing or
 invalid values stop startup without printing values.
 
 `DEV_AUTH_ENABLED=true` enables the synthetic identity picker only in development/test.
+`BASTION_DEMO_MODE=true` additionally enables the explicit **Open demo workspace** entry point. The
+demo flag is optional and defaults to false; configuration rejects it outside development and also
+rejects it when development authentication is disabled. The entry point uses the existing opaque
+server-session architecture and a fixed seeded identity—it never accepts a caller-selected tenant.
 `WEB_ORIGIN` is the exact trusted origin required for state-changing form requests. Production
 configuration rejects development authentication and requires an HTTPS origin.
+`NEXT_PUBLIC_BASTION_APP_URL` controls only the public marketing site's customer-login link and is
+restricted in code to `http://localhost:3000` or `https://app.bastion.ai`. The marketing application
+does not receive private server configuration.
+
+## Website boundaries
+
+`apps/web` is the private Bastion product for paying firms. It preserves server-side sessions,
+tenant scoping, centralized RBAC, CSRF/origin validation, bounded request handling, and safe errors.
+Its responsive application shell covers organization administration, agents and one-time
+credentials, policy lifecycle and simulation, authorization decisions, approvals, and
+administrative activity.
+
+`apps/marketing` is the public Bastion site for prospective customers, partners, investors, and
+candidates. Its routes are `/`, `/product`, `/security`, `/use-cases`, `/company`, and `/contact`.
+All routes are public-content-only and statically rendered. Automated lint and source-boundary tests
+prevent imports from database, authentication, tenant, authorization, approval, policy, or gateway
+packages. The contact form is an explicitly local UI demonstration and stores or transmits nothing.
+
+The intended production domains are `app.bastion.ai` for the private application and `bastion.ai`
+for the public website. No documentation, status, trust, internal-admin, or analytics website is
+introduced in Phase 6.5.
+
+## Local demo workspace
+
+`pnpm db:seed:development` idempotently creates the five existing synthetic identities and the
+**Northstar Labs — Demo** workspace. The workspace contains synthetic members, Production, Staging,
+and Sandbox environments, agents, policy lifecycle examples, allow/deny/approval-required
+decisions, pending/approved/rejected/expired approvals, and administrative activity. Counts shown by
+the private overview are queried from this tenant-scoped PostgreSQL data; they are not hard-coded
+frontend metrics.
+
+With `NODE_ENV=development`, `DEV_AUTH_ENABLED=true`, and `BASTION_DEMO_MODE=true`, choose **Open
+demo workspace** on `/login` or follow the local-only marketing link. This creates a normal secure
+development session already scoped to the fixed demo organization. If the flag, seeded identity,
+organization, or active owner membership is missing, entry fails closed. The demo uses no real
+credentials, customer data, bank connection, email/CRM integration, or execution authority. Rerun
+the seed to restore its deterministic display state; there is intentionally no automatic
+destructive reset command.
 
 After seeding, open `/login` and select one of the synthetic `@bastion.local` identities. A login
 creates an opaque, HTTP-only, same-site session cookie. Only its SHA-256 verifier is stored; the raw
@@ -140,7 +189,7 @@ bounded pending lifetime, approved-state lifetime, and the dedicated credential 
 
 | Command                    | Purpose                                                            |
 | -------------------------- | ------------------------------------------------------------------ |
-| `pnpm dev`                 | Start package watchers, web, and gateway                           |
+| `pnpm dev`                 | Start package watchers, both websites, and the gateway             |
 | `pnpm build`               | Build every meaningful workspace for production                    |
 | `pnpm lint`                | Run shared ESLint checks                                           |
 | `pnpm format`              | Format repository files with Prettier                              |
@@ -154,7 +203,7 @@ bounded pending lifetime, approved-state lifetime, and the dedicated credential 
 | `pnpm infra:logs`          | Follow PostgreSQL logs                                             |
 | `pnpm db:generate`         | Generate reviewed Drizzle SQL from the technical schema            |
 | `pnpm db:migrate`          | Apply committed Drizzle migrations                                 |
-| `pnpm db:seed:development` | Idempotently seed synthetic local identities                       |
+| `pnpm db:seed:development` | Idempotently seed identities and the synthetic demo workspace      |
 | `pnpm db:check`            | Run a sanitized database connectivity probe                        |
 
 In pnpm 11, bare `pnpm ci` is a package-manager alias for frozen dependency installation. Use
@@ -243,9 +292,11 @@ It binds only an ephemeral loopback port and uses synthetic, non-retained reques
 - [Phase 4 policy engine](docs/PHASE_4_POLICY_ENGINE.md)
 - [Phase 5 authorization gateway](docs/PHASE_5_AUTHORIZATION_GATEWAY.md)
 - [Phase 6 human approvals](docs/PHASE_6_HUMAN_APPROVALS.md)
+- [Phase 6.5 two-website experience](docs/PHASE_6_5_TWO_WEBSITES.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 6 ends at durable human workflow state and scoped lifecycle polling. Do not implement execution
-authority, execution reporting, tool invocation, agent action timelines, SDK behavior, or the demo
-agent as incidental follow-up work.
+Phase 6.5 changes presentation and public product communication only. Phase 6 still ends at durable
+human workflow state and scoped lifecycle polling. Do not implement execution authority, execution
+reporting, tool invocation, agent action timelines, SDK behavior, or the demo agent as incidental
+follow-up work.

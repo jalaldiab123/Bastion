@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
 import { getAgent, listAgentCredentials } from '@bastion/db';
+import { EmptyState, PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../../server/page-session';
 import { getWebRuntime } from '../../../../server/runtime';
@@ -37,16 +38,34 @@ export default async function AgentDetailPage({
 
   return (
     <>
-      <p className="eyebrow">Machine identity administration</p>
-      <h1>{agent.displayName}</h1>
-      <p>
-        Stable key: {agent.key} · Environment: {agent.environmentName} ({agent.environmentKey}) ·
-        Status: {agent.status}
-      </p>
-      {agent.description === null ? null : <p>{agent.description}</p>}
-      <p>
-        <Link href="/app/agents">Back to agents</Link>
-      </p>
+      <PageHeader
+        actions={
+          <Link className="button-link" href="/app/agents">
+            Back to agents
+          </Link>
+        }
+        eyebrow="Agent identity"
+        title={agent.displayName}
+        description={<p>{agent.description ?? 'No agent description has been provided.'}</p>}
+      />
+      <dl className="detail-grid">
+        <div>
+          <dt>Stable key</dt>
+          <dd>{agent.key}</dd>
+        </div>
+        <div>
+          <dt>Environment</dt>
+          <dd>
+            {agent.environmentName} ({agent.environmentKey})
+          </dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd>
+            <StatusBadge status={agent.status} />
+          </dd>
+        </div>
+      </dl>
       {hasPermission(actorRole, 'agents:update') ? (
         <section>
           <h2>Agent metadata</h2>
@@ -90,31 +109,66 @@ export default async function AgentDetailPage({
         <section>
           <h2>Credential metadata</h2>
           <p>Complete credentials are never shown here after issuance.</p>
-          <div className="card-list">
-            {credentials.length === 0 ? <p>No credentials have been issued.</p> : null}
-            {credentials.map((credential) => (
-              <article key={credential.id}>
-                <h3>{credential.label}</h3>
-                <p>Prefix: {credential.publicPrefix}</p>
-                <p>
-                  Created: {credential.createdAt.toLocaleString()} · Last used:{' '}
-                  {credential.lastUsedAt?.toLocaleString() ?? 'Never'} · Expires:{' '}
-                  {credential.expiresAt?.toLocaleString() ?? 'No expiration'} · Status:{' '}
-                  {credential.revokedAt === null ? 'Active' : 'Revoked'}
-                </p>
-                {credential.revokedAt === null &&
-                hasPermission(actorRole, 'agent_credentials:revoke') ? (
-                  <form action="/api/control-plane/agent-credentials/revoke" method="post">
-                    <input type="hidden" name="agentId" value={agent.id} />
-                    <input type="hidden" name="credentialId" value={credential.id} />
-                    <button type="submit" className="secondary">
-                      Revoke credential
-                    </button>
-                  </form>
-                ) : null}
-              </article>
-            ))}
-          </div>
+          {credentials.length === 0 ? (
+            <EmptyState title="No credential metadata">
+              Issue a credential only when this agent is ready to authenticate.
+            </EmptyState>
+          ) : (
+            <div className="table-shell">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Credential</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Last used</th>
+                    <th>Expires</th>
+                    <th>
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {credentials.map((credential) => (
+                    <tr key={credential.id}>
+                      <td>
+                        <span className="table-primary">{credential.label}</span>
+                        <span className="table-secondary">Prefix {credential.publicPrefix}</span>
+                      </td>
+                      <td>
+                        <StatusBadge
+                          status={credential.revokedAt === null ? 'active' : 'revoked'}
+                        />
+                      </td>
+                      <td className="timestamp">{credential.createdAt.toLocaleString()}</td>
+                      <td className="timestamp">
+                        {credential.lastUsedAt?.toLocaleString() ?? 'Never'}
+                      </td>
+                      <td className="timestamp">
+                        {credential.expiresAt?.toLocaleString() ?? 'No expiration'}
+                      </td>
+                      <td>
+                        {credential.revokedAt === null &&
+                        hasPermission(actorRole, 'agent_credentials:revoke') ? (
+                          <form
+                            action="/api/control-plane/agent-credentials/revoke"
+                            method="post"
+                            className="inline-form"
+                          >
+                            <input type="hidden" name="agentId" value={agent.id} />
+                            <input type="hidden" name="credentialId" value={credential.id} />
+                            <button type="submit" className="danger">
+                              Revoke
+                            </button>
+                          </form>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       ) : null}
     </>

@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
 import { getApprovalRequest } from '@bastion/db';
+import { PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../../server/page-session';
 import { getWebRuntime } from '../../../../server/runtime';
@@ -39,14 +40,27 @@ export default async function ApprovalDetailPage({
 
   return (
     <>
-      <p className="eyebrow">Exact immutable authorization review</p>
-      <h1>Approval Request</h1>
-      <p>
-        <Link href="/app/approvals">Back to approvals</Link>
-      </p>
-      <section>
-        <h2>{approval.status}</h2>
-        <dl>
+      <PageHeader
+        actions={
+          <Link className="button-link" href="/app/approvals">
+            Back to approvals
+          </Link>
+        }
+        eyebrow="Exact review record"
+        title="Approval request"
+        description={
+          <p>
+            Review the bounded action context and policy evidence before recording one final human
+            decision.
+          </p>
+        }
+      />
+      <section className="panel">
+        <div className="panel-header">
+          <h2>Request state</h2>
+          <StatusBadge status={approval.status}>{approval.status}</StatusBadge>
+        </div>
+        <dl className="detail-grid">
           <dt>Approval request ID</dt>
           <dd>{approval.approvalRequestId}</dd>
           <dt>Authorization request ID</dt>
@@ -81,11 +95,11 @@ export default async function ApprovalDetailPage({
           </dd>
         </dl>
       </section>
-      <section>
+      <section className="panel">
         <h2>Review context</h2>
         <p>This is untrusted display-only context and was not used for policy evaluation.</p>
         {approval.context.length === 0 ? <p>No optional approval context was supplied.</p> : null}
-        <dl>
+        <dl className="detail-grid">
           {approval.context.map((item) => (
             <div key={item.key}>
               <dt>{item.key}</dt>
@@ -113,9 +127,12 @@ export default async function ApprovalDetailPage({
         </section>
       )}
       {canDecide ? (
-        <section>
+        <section className="panel">
           <h2>Resolve request</h2>
-          <p>Resolution is final. It does not execute the action or issue an execution grant.</p>
+          <p className="notice">
+            Approval records a human decision. Bastion does not execute the action or issue an
+            execution grant. Resolution is final.
+          </p>
           <form
             action={`/api/control-plane/approvals/${approval.approvalRequestId}/approve`}
             method="post"
@@ -130,7 +147,7 @@ export default async function ApprovalDetailPage({
           >
             <label htmlFor="rejectReviewerNote">Optional reviewer note</label>
             <textarea id="rejectReviewerNote" name="reviewerNote" maxLength={500} />
-            <button type="submit" className="secondary">
+            <button type="submit" className="danger">
               Reject
             </button>
           </form>

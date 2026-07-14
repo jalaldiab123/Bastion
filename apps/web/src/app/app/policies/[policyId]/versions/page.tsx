@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
 import { getPolicy, listPolicyVersions } from '@bastion/db';
+import { PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../../../server/page-session';
 import { getWebRuntime } from '../../../../../server/runtime';
@@ -34,21 +35,47 @@ export default async function PolicyVersionsPage({
 
   return (
     <>
-      <p className="eyebrow">Immutable publication history</p>
-      <h1>{policy.displayName} versions</h1>
-      <p>
-        <Link href={`/app/policies/${policy.id}`}>Back to policy</Link>
-      </p>
+      <PageHeader
+        actions={
+          <Link className="button-link" href={`/app/policies/${policy.id}`}>
+            Back to policy
+          </Link>
+        }
+        eyebrow="Published version history"
+        title={`${policy.displayName} versions`}
+        description={
+          <p>
+            Published versions are read-only through service boundaries. Activating an older version
+            changes the active pointer without rewriting history.
+          </p>
+        }
+      />
       <div className="card-list">
         {versions.map((version) => (
           <section key={version.id}>
-            <h2>Version {version.versionNumber}</h2>
-            <p>
-              Status: {version.status} · Draft revision: {version.draftRevision} · Created:{' '}
-              {version.createdAt.toLocaleString()} · Published:{' '}
-              {version.publishedAt?.toLocaleString() ?? 'Not published'} · Active:{' '}
-              {policy.activeVersionId === version.id ? 'Yes' : 'No'}
-            </p>
+            <div className="panel-header">
+              <h2>Version {version.versionNumber}</h2>
+              <div className="action-row">
+                <StatusBadge status={version.status} />
+                {policy.activeVersionId === version.id ? (
+                  <StatusBadge status="active">Active version</StatusBadge>
+                ) : null}
+              </div>
+            </div>
+            <dl className="detail-grid">
+              <div>
+                <dt>Draft revision</dt>
+                <dd>{version.draftRevision}</dd>
+              </div>
+              <div>
+                <dt>Created</dt>
+                <dd>{version.createdAt.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt>Published</dt>
+                <dd>{version.publishedAt?.toLocaleString() ?? 'Not published'}</dd>
+              </div>
+            </dl>
             {version.status === 'published' && version.document !== undefined ? (
               <details>
                 <summary>View published configuration</summary>

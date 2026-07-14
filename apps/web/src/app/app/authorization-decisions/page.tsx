@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { hasPermission } from '@bastion/auth';
 import { listAuthorizationDecisions } from '@bastion/db';
 import { authorizationDecisionPageSchema } from '@bastion/shared';
+import { EmptyState, PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../server/page-session';
 import { getWebRuntime } from '../../../server/runtime';
@@ -29,33 +30,81 @@ export default async function AuthorizationDecisionsPage({
 
   return (
     <>
-      <p className="eyebrow">Runtime authorization evidence</p>
-      <h1>Authorization Decisions</h1>
-      <p>
-        Recent bounded decision metadata only. Bastion does not execute tools, and this page does
-        not contain request attributes or credentials.
-      </p>
-      <div className="card-list">
-        {decisions.items.length === 0 ? <p>No authorization decisions exist.</p> : null}
-        {decisions.items.map((decision) => (
-          <section key={decision.decisionId}>
-            <h2>{decision.effect}</h2>
-            <p>
-              {decision.agentDisplayName} · {decision.environmentName} · {decision.tool} /{' '}
-              {decision.action}
-            </p>
-            <p>
-              Reason: {decision.reasonCode} · Resource: {decision.resourceType ?? 'Not supplied'} ·{' '}
-              <time dateTime={decision.decidedAt.toISOString()}>
-                {decision.decidedAt.toLocaleString()}
-              </time>
-            </p>
-            {decision.defaulted ? <p>Default deny</p> : null}
-            {decision.systemFailure ? <p>Fail-closed system decision</p> : null}
-            <Link href={`/app/authorization-decisions/${decision.decisionId}`}>View evidence</Link>
-          </section>
-        ))}
-      </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Authorization decisions"
+        description={
+          <p>
+            Bounded decision metadata and policy evidence. Raw request attributes, credentials,
+            idempotency keys, hashes, and policy conditions are never shown.
+          </p>
+        }
+      />
+      {decisions.items.length === 0 ? (
+        <EmptyState title="No authorization decisions">
+          Authenticated agent proposals will appear here after a durable decision commits.
+        </EmptyState>
+      ) : (
+        <div className="table-shell">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Effect</th>
+                <th>Agent</th>
+                <th>Action</th>
+                <th>Reason</th>
+                <th>Time</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {decisions.items.map((decision) => (
+                <tr key={decision.decisionId}>
+                  <td>
+                    <StatusBadge status={decision.effect} />
+                  </td>
+                  <td>
+                    <span className="table-primary">{decision.agentDisplayName}</span>
+                    <span className="table-secondary">{decision.environmentName}</span>
+                  </td>
+                  <td>
+                    <span className="table-primary">
+                      {decision.tool} / {decision.action}
+                    </span>
+                    <span className="table-secondary">
+                      {decision.resourceType ?? 'No resource type'}
+                    </span>
+                  </td>
+                  <td>
+                    <span className="table-primary">{decision.reasonCode}</span>
+                    {decision.defaulted ? (
+                      <span className="table-secondary">Default deny</span>
+                    ) : null}
+                    {decision.systemFailure ? (
+                      <span className="table-secondary">Fail-closed system decision</span>
+                    ) : null}
+                  </td>
+                  <td className="timestamp">
+                    <time dateTime={decision.decidedAt.toISOString()}>
+                      {decision.decidedAt.toLocaleString()}
+                    </time>
+                  </td>
+                  <td>
+                    <Link
+                      className="table-link"
+                      href={`/app/authorization-decisions/${decision.decisionId}`}
+                    >
+                      View evidence
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <nav aria-label="Authorization decision pages" className="pagination">
         {decisions.page > 1 ? (
           <Link href={`/app/authorization-decisions?page=${decisions.page - 1}`}>Previous</Link>

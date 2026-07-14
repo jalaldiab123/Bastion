@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
 import { listAgents, listOrganizationEnvironments } from '@bastion/db';
+import { EmptyState, PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../server/page-session';
 import { getWebRuntime } from '../../../server/runtime';
@@ -26,12 +27,19 @@ export default async function AgentsPage({
 
   return (
     <>
-      <p className="eyebrow">Machine identity administration</p>
-      <h1>Agents</h1>
-      <p>Each registration belongs to exactly one organization and one environment.</p>
+      <PageHeader
+        eyebrow="Operations"
+        title="Agents"
+        description={
+          <p>
+            Environment-bound machine identities with revocable credentials and explicit lifecycle
+            controls.
+          </p>
+        }
+      />
       {error !== undefined ? <p role="alert">The agent operation was rejected.</p> : null}
       {hasPermission(session.role, 'agents:create') ? (
-        <section>
+        <section className="panel">
           <h2>Register agent</h2>
           <form action="/api/control-plane/agents/create" method="post">
             <label htmlFor="agentDisplayName">Display name</label>
@@ -62,18 +70,45 @@ export default async function AgentsPage({
           </form>
         </section>
       ) : null}
-      <div className="card-list">
-        {agents.length === 0 ? <p>No agents are registered in this organization.</p> : null}
-        {agents.map((agent) => (
-          <section key={agent.id}>
-            <h2>{agent.displayName}</h2>
-            <p>
-              Key: {agent.key} · Environment: {agent.environmentName} · Status: {agent.status}
-            </p>
-            <Link href={`/app/agents/${agent.id}`}>Manage agent</Link>
-          </section>
-        ))}
-      </div>
+      {agents.length === 0 ? (
+        <EmptyState title="No agents registered">
+          Register an agent when an environment is ready to receive proposals.
+        </EmptyState>
+      ) : (
+        <div className="table-shell">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Environment</th>
+                <th>Status</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {agents.map((agent) => (
+                <tr key={agent.id}>
+                  <td>
+                    <span className="table-primary">{agent.displayName}</span>
+                    <span className="table-secondary">{agent.key}</span>
+                  </td>
+                  <td>{agent.environmentName}</td>
+                  <td>
+                    <StatusBadge status={agent.status} />
+                  </td>
+                  <td>
+                    <Link className="table-link" href={`/app/agents/${agent.id}`}>
+                      Manage agent
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }

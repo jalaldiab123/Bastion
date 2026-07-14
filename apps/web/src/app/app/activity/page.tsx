@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { hasPermission } from '@bastion/auth';
 import { listAdministrativeActivity } from '@bastion/db';
 import { activityPageSchema } from '@bastion/shared';
+import { EmptyState, PageHeader } from '@bastion/ui';
 
 import { currentPageSession } from '../../../server/page-session';
 import { getWebRuntime } from '../../../server/runtime';
@@ -29,26 +30,50 @@ export default async function ActivityPage({
 
   return (
     <>
-      <p className="eyebrow">Control-plane administration</p>
-      <h1>Administrative Activity</h1>
-      <p>
-        This list contains human administrative configuration events only. It is not runtime agent
-        activity or authorization history.
-      </p>
-      <div className="card-list">
-        {activity.items.map((item, index) => (
-          <section key={`${item.occurredAt.toISOString()}-${item.eventType}-${index}`}>
-            <h2>{item.label}</h2>
-            <p>
-              {item.actorDisplayName} ·{' '}
-              <time dateTime={item.occurredAt.toISOString()}>
-                {item.occurredAt.toLocaleString()}
-              </time>
-            </p>
-            {item.details === undefined ? null : <p>{item.details}</p>}
-          </section>
-        ))}
-      </div>
+      <PageHeader
+        eyebrow="Organization"
+        title="Administrative activity"
+        description={
+          <p>
+            Human configuration events only. This is not runtime agent activity, execution history,
+            or authorization telemetry.
+          </p>
+        }
+      />
+      {activity.items.length === 0 ? (
+        <EmptyState title="No administrative activity">
+          Successful organization changes will appear here.
+        </EmptyState>
+      ) : (
+        <div className="table-shell">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Actor</th>
+                <th>Details</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {activity.items.map((item, index) => (
+                <tr key={`${item.occurredAt.toISOString()}-${item.eventType}-${index}`}>
+                  <td>
+                    <span className="table-primary">{item.label}</span>
+                  </td>
+                  <td>{item.actorDisplayName}</td>
+                  <td>{item.details ?? 'No additional details'}</td>
+                  <td className="timestamp">
+                    <time dateTime={item.occurredAt.toISOString()}>
+                      {item.occurredAt.toLocaleString()}
+                    </time>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <nav aria-label="Administrative activity pages" className="pagination">
         {activity.page > 1 ? (
           <Link href={`/app/activity?page=${activity.page - 1}`}>Previous</Link>

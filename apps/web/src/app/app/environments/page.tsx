@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
 import { listOrganizationEnvironments } from '@bastion/db';
+import { PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../server/page-session';
 import { getWebRuntime } from '../../../server/runtime';
@@ -25,8 +26,16 @@ export default async function EnvironmentsPage({
 
   return (
     <>
-      <p className="eyebrow">Tenant administration</p>
-      <h1>Environments</h1>
+      <PageHeader
+        eyebrow="Control"
+        title="Environments"
+        description={
+          <p>
+            Separate sandbox, staging, production, and custom contexts within the active
+            organization.
+          </p>
+        }
+      />
       {error !== undefined ? <p role="alert">The environment operation was rejected.</p> : null}
       {hasPermission(actorRole, 'environments:create') ? (
         <section>
@@ -54,52 +63,73 @@ export default async function EnvironmentsPage({
           </form>
         </section>
       ) : null}
-      <div className="card-list">
-        {environments.map((environment) => (
-          <section key={environment.id}>
-            <h2>{environment.name}</h2>
-            <p>
-              Key: {environment.key} · Type: {environment.type} · Status: {environment.status}
-            </p>
-            {hasPermission(actorRole, 'environments:update') ? (
-              <form
-                action="/api/control-plane/environments/update"
-                method="post"
-                className="inline-form"
-              >
-                <input type="hidden" name="environmentId" value={environment.id} />
-                <label htmlFor={`environment-${environment.id}`}>Display name</label>
-                <input
-                  id={`environment-${environment.id}`}
-                  name="name"
-                  defaultValue={environment.name}
-                  maxLength={120}
-                  required
-                />
-                <button type="submit">Save name</button>
-              </form>
-            ) : null}
-            {hasPermission(actorRole, 'environments:change_status') ? (
-              <form
-                action="/api/control-plane/environments/status"
-                method="post"
-                className="inline-form"
-              >
-                <input type="hidden" name="environmentId" value={environment.id} />
-                <input
-                  type="hidden"
-                  name="status"
-                  value={environment.status === 'active' ? 'disabled' : 'active'}
-                />
-                <button type="submit" className="secondary">
-                  {environment.status === 'active'
-                    ? 'Disable environment'
-                    : 'Reactivate environment'}
-                </button>
-              </form>
-            ) : null}
-          </section>
-        ))}
+      <div className="table-shell">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Environment</th>
+              <th>Type</th>
+              <th>Status</th>
+              <th>Administration</th>
+            </tr>
+          </thead>
+          <tbody>
+            {environments.map((environment) => (
+              <tr key={environment.id}>
+                <td>
+                  <span className="table-primary">{environment.name}</span>
+                  <span className="table-secondary">{environment.key}</span>
+                </td>
+                <td>{environment.type}</td>
+                <td>
+                  <StatusBadge status={environment.status} />
+                </td>
+                <td>
+                  {hasPermission(actorRole, 'environments:update') ? (
+                    <form
+                      action="/api/control-plane/environments/update"
+                      method="post"
+                      className="inline-form"
+                    >
+                      <input type="hidden" name="environmentId" value={environment.id} />
+                      <label htmlFor={`environment-${environment.id}`}>Display name</label>
+                      <input
+                        id={`environment-${environment.id}`}
+                        name="name"
+                        defaultValue={environment.name}
+                        maxLength={120}
+                        required
+                      />
+                      <button type="submit">Save name</button>
+                    </form>
+                  ) : null}
+                  {hasPermission(actorRole, 'environments:change_status') ? (
+                    <form
+                      action="/api/control-plane/environments/status"
+                      method="post"
+                      className="inline-form"
+                    >
+                      <input type="hidden" name="environmentId" value={environment.id} />
+                      <input
+                        type="hidden"
+                        name="status"
+                        value={environment.status === 'active' ? 'disabled' : 'active'}
+                      />
+                      <button
+                        type="submit"
+                        className={environment.status === 'active' ? 'danger' : 'secondary'}
+                      >
+                        {environment.status === 'active'
+                          ? 'Disable environment'
+                          : 'Reactivate environment'}
+                      </button>
+                    </form>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </>
   );

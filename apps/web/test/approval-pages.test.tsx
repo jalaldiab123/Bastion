@@ -90,6 +90,8 @@ describe('approval pages', () => {
       const html = renderToStaticMarkup(
         await ApprovalPage({ params: Promise.resolve({ approvalRequestId }) }),
       );
+      expect(html).toContain('Exact review record');
+      expect(html).not.toContain('immutable');
       expect(html).toContain('Approve for bounded validity');
       expect(html).toContain('does not execute the action or issue an execution grant');
       expect(html).toContain('&lt;script&gt;context-sentinel&lt;/script&gt;');
