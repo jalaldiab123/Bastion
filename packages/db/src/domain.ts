@@ -124,11 +124,65 @@ export async function createDevelopmentSession(
   previousSessionId?: string,
   now: Date = new Date(),
 ): Promise<void> {
+  await createDevelopmentSessionForOrganization(
+    database,
+    identity,
+    issued,
+    requestId,
+    null,
+    previousSessionId,
+    now,
+    false,
+  );
+}
+
+export async function createDevelopmentDemoSession(
+  database: DatabaseRuntime,
+  identity: VerifiedHumanIdentity,
+  issued: IssuedSessionToken,
+  requestId: string,
+  activeOrganizationId: string,
+  previousSessionId?: string,
+  now: Date = new Date(),
+): Promise<void> {
+  await createDevelopmentSessionForOrganization(
+    database,
+    identity,
+    issued,
+    requestId,
+    activeOrganizationId,
+    previousSessionId,
+    now,
+    true,
+  );
+}
+
+async function createDevelopmentSessionForOrganization(
+  database: DatabaseRuntime,
+  identity: VerifiedHumanIdentity,
+  issued: IssuedSessionToken,
+  requestId: string,
+  activeOrganizationId: string | null,
+  previousSessionId: string | undefined,
+  now: Date,
+  serializeDevelopmentDemo: boolean,
+): Promise<void> {
   await database.db.transaction(async (transaction) => {
+    if (serializeDevelopmentDemo) {
+      await transaction.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended('bastion-development-demo-workspace', 0))`,
+      );
+    }
     const activeUser = await transaction.execute<{ id: string }>(
       sql`select id from ${users} where ${users.id} = ${identity.userId} and ${users.status} = 'active' for update`,
     );
     if (activeUser.rows.length !== 1) throw new DomainError('unauthenticated');
+    if (activeOrganizationId !== null) {
+      const activeScope = await transaction.execute<{ id: string }>(
+        sql`select ${organizations.id} as "id" from ${organizations} inner join ${organizationMemberships} on ${organizationMemberships.organizationId} = ${organizations.id} and ${organizationMemberships.userId} = ${identity.userId} and ${organizationMemberships.status} = 'active' where ${organizations.id} = ${activeOrganizationId} and ${organizations.status} = 'active' for share of ${organizations}, ${organizationMemberships}`,
+      );
+      if (activeScope.rows.length !== 1) throw new DomainError('development_auth_unavailable');
+    }
     if (previousSessionId !== undefined) {
       await transaction
         .update(userSessions)
@@ -136,7 +190,7 @@ export async function createDevelopmentSession(
         .where(and(eq(userSessions.id, previousSessionId), isNull(userSessions.revokedAt)));
     }
     await transaction.insert(userSessions).values({
-      activeOrganizationId: null,
+      activeOrganizationId,
       createdAt: now,
       expiresAt: new Date(now.getTime() + SESSION_TTL_MILLISECONDS),
       id: issued.sessionId,

@@ -12,12 +12,14 @@ export function CredentialIssuer({ agentId }: Readonly<{ agentId: string }>) {
   const [issued, setIssued] = useState<IssuanceResponse | null>(null);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setPending(true);
     setFailed(false);
     setIssued(null);
+    setCopied(false);
     try {
       const form = new FormData(event.currentTarget);
       const body = new URLSearchParams();
@@ -49,7 +51,7 @@ export function CredentialIssuer({ agentId }: Readonly<{ agentId: string }>) {
   return (
     <section>
       <h2>Issue credential</h2>
-      <p>The complete credential is shown once and cannot be retrieved later.</p>
+      <p>Generate a high-entropy credential for this agent. Bastion stores only its verifier.</p>
       <form onSubmit={(event) => void submit(event)} autoComplete="off">
         <input type="hidden" name="agentId" value={agentId} />
         <label htmlFor="credentialLabel">Label</label>
@@ -63,15 +65,22 @@ export function CredentialIssuer({ agentId }: Readonly<{ agentId: string }>) {
       {failed ? <p role="alert">Credential issuance was rejected.</p> : null}
       {issued?.credential === undefined ? null : (
         <div className="credential-reveal" role="status">
-          <h3>Copy this credential now</h3>
-          <p className="warning">It will disappear when cleared or when you leave this page.</p>
+          <h3>Store this credential securely now</h3>
+          <p className="warning">
+            Shown once. It disappears when cleared or when you leave this page and cannot be
+            retrieved later.
+          </p>
           <code>{issued.credential}</code>
           <div className="inline-form">
             <button
               type="button"
-              onClick={() => void navigator.clipboard.writeText(issued.credential ?? '')}
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(issued.credential ?? '')
+                  .then(() => setCopied(true));
+              }}
             >
-              Copy credential
+              {copied ? 'Copied' : 'Copy credential'}
             </button>
             <button type="button" className="secondary" onClick={() => setIssued(null)}>
               Clear credential

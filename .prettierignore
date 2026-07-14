@@ -5,4 +5,5 @@ dist
 node_modules
 pnpm-lock.yaml
 apps/web/next-env.d.ts
+apps/marketing/next-env.d.ts
 packages/db/drizzle

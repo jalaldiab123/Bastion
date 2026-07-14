@@ -23,6 +23,7 @@ const baseSchema = z.object({
 
 const webSchema = baseSchema.extend({
   APPROVAL_VALIDITY_TTL_SECONDS: approvalValidityTtlSchema,
+  BASTION_DEMO_MODE: booleanEnvironmentSchema.optional().default(false),
   DEV_AUTH_ENABLED: booleanEnvironmentSchema,
   PORT: portSchema,
   WEB_ORIGIN: z.url(),
@@ -62,6 +63,7 @@ export type BaseConfig = Readonly<{
 export type WebConfig = BaseConfig &
   Readonly<{
     approvalValidityTtlSeconds: number;
+    demoModeEnabled: boolean;
     developmentAuthEnabled: boolean;
     origin: string;
     port: number;
@@ -111,8 +113,15 @@ export function parseWebConfig(environment: NodeJS.ProcessEnv): WebConfig {
   if (values.NODE_ENV === 'production' && new URL(values.WEB_ORIGIN).protocol !== 'https:') {
     throw new ConfigurationError(['WEB_ORIGIN']);
   }
+  if (values.BASTION_DEMO_MODE && values.NODE_ENV !== 'development') {
+    throw new ConfigurationError(['BASTION_DEMO_MODE']);
+  }
+  if (values.BASTION_DEMO_MODE && !values.DEV_AUTH_ENABLED) {
+    throw new ConfigurationError(['BASTION_DEMO_MODE', 'DEV_AUTH_ENABLED']);
+  }
   return Object.freeze({
     approvalValidityTtlSeconds: values.APPROVAL_VALIDITY_TTL_SECONDS,
+    demoModeEnabled: values.BASTION_DEMO_MODE,
     developmentAuthEnabled: values.DEV_AUTH_ENABLED,
     environment: values.NODE_ENV,
     logLevel: values.LOG_LEVEL,

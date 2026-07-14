@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
 import { listOrganizationEnvironments, listPolicies } from '@bastion/db';
+import { EmptyState, PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../server/page-session';
 import { getWebRuntime } from '../../../server/runtime';
@@ -27,12 +28,20 @@ export default async function PoliciesPage({
 
   return (
     <>
-      <p className="eyebrow">Deterministic authorization configuration</p>
-      <h1>Policies</h1>
-      <p>
-        Draft and publish bounded policy documents. Runtime authorization requests are not part of
-        this phase.
-      </p>
+      <PageHeader
+        actions={
+          hasPermission(session.role, 'policies:simulate') ? (
+            <Link className="button-link" href="/app/policies/simulator">
+              Open simulator
+            </Link>
+          ) : undefined
+        }
+        eyebrow="Control"
+        title="Policies"
+        description={
+          <p>Draft, validate, publish, and activate deterministic authorization configuration.</p>
+        }
+      />
       {query.error === undefined ? null : (
         <p role="alert">
           {query.error === 'stale_revision'
@@ -40,11 +49,6 @@ export default async function PoliciesPage({
             : 'The policy operation was rejected.'}
         </p>
       )}
-      {hasPermission(session.role, 'policies:simulate') ? (
-        <p>
-          <Link href="/app/policies/simulator">Open policy simulator</Link>
-        </p>
-      ) : null}
       {hasPermission(session.role, 'policies:create') ? (
         <section>
           <h2>Create policy</h2>
@@ -70,19 +74,54 @@ export default async function PoliciesPage({
           </form>
         </section>
       ) : null}
-      <div className="card-list">
-        {items.length === 0 ? <p>No policies exist in this organization.</p> : null}
-        {items.map((policy) => (
-          <section key={policy.id}>
-            <h2>{policy.displayName}</h2>
-            <p>
-              Key: {policy.key} · Environment: {policy.environmentName} · Status: {policy.status} ·
-              Active version: {policy.activeVersionNumber ?? 'None'}
-            </p>
-            <Link href={`/app/policies/${policy.id}`}>Manage policy</Link>
-          </section>
-        ))}
-      </div>
+      {items.length === 0 ? (
+        <EmptyState title="No policies configured">
+          Create a bounded draft for an active environment when ready.
+        </EmptyState>
+      ) : (
+        <div className="table-shell">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Policy</th>
+                <th>Environment</th>
+                <th>Status</th>
+                <th>Active version</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((policy) => (
+                <tr key={policy.id}>
+                  <td>
+                    <span className="table-primary">{policy.displayName}</span>
+                    <span className="table-secondary">{policy.key}</span>
+                  </td>
+                  <td>{policy.environmentName}</td>
+                  <td>
+                    <StatusBadge status={policy.status} />
+                  </td>
+                  <td>
+                    {policy.activeVersionNumber === null ||
+                    policy.activeVersionNumber === undefined ? (
+                      <StatusBadge status="draft">No published version</StatusBadge>
+                    ) : (
+                      `Version ${policy.activeVersionNumber}`
+                    )}
+                  </td>
+                  <td>
+                    <Link className="table-link" href={`/app/policies/${policy.id}`}>
+                      Manage policy
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }

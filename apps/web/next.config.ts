@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
     '@bastion/db',
     '@bastion/observability',
     '@bastion/shared',
+    '@bastion/ui',
   ],
 };
 

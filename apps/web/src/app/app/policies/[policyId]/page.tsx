@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
 import { getPolicy, getPolicyDraft } from '@bastion/db';
+import { PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../../server/page-session';
 import { getWebRuntime } from '../../../../server/runtime';
@@ -32,17 +33,43 @@ export default async function PolicyDetailPage({
 
   return (
     <>
-      <p className="eyebrow">Policy administration</p>
-      <h1>{policy.displayName}</h1>
-      <p>
-        Stable key: {policy.key} · Environment: {policy.environmentName} ({policy.environmentKey}) ·
-        Status: {policy.status} · Active version: {policy.activeVersionNumber ?? 'None'}
-      </p>
-      {policy.description === null ? null : <p>{policy.description}</p>}
-      <p>
-        <Link href="/app/policies">Back to policies</Link> ·{' '}
-        <Link href={`/app/policies/${policy.id}/versions`}>Version history</Link>
-      </p>
+      <PageHeader
+        actions={
+          <>
+            <Link className="button-link button--secondary" href="/app/policies">
+              Back to policies
+            </Link>
+            <Link className="button-link" href={`/app/policies/${policy.id}/versions`}>
+              Version history
+            </Link>
+          </>
+        }
+        eyebrow="Policy administration"
+        title={policy.displayName}
+        description={<p>{policy.description ?? 'No policy description has been provided.'}</p>}
+      />
+      <dl className="detail-grid">
+        <div>
+          <dt>Stable key</dt>
+          <dd>{policy.key}</dd>
+        </div>
+        <div>
+          <dt>Environment</dt>
+          <dd>
+            {policy.environmentName} ({policy.environmentKey})
+          </dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd>
+            <StatusBadge status={policy.status} />
+          </dd>
+        </div>
+        <div>
+          <dt>Active version</dt>
+          <dd>{policy.activeVersionNumber ?? 'None published'}</dd>
+        </div>
+      </dl>
       {hasPermission(session.role, 'policies:update') ? (
         <section>
           <h2>Policy metadata</h2>
@@ -77,7 +104,7 @@ export default async function PolicyDetailPage({
               name="status"
               value={policy.status === 'active' ? 'archived' : 'active'}
             />
-            <button type="submit" className="secondary">
+            <button type="submit" className={policy.status === 'active' ? 'danger' : 'secondary'}>
               {policy.status === 'active' ? 'Archive policy' : 'Reactivate policy'}
             </button>
           </form>
@@ -99,7 +126,10 @@ export default async function PolicyDetailPage({
       hasPermission(session.role, 'policy_drafts:manage') ? (
         <section>
           <h2>Edit draft version {draft.versionNumber}</h2>
-          <p>Revision {draft.draftRevision}. Saving validates and canonicalizes the document.</p>
+          <p className="notice">
+            Revision {draft.draftRevision}. Saving validates and canonicalizes the document. Only
+            the documented bounded policy language is accepted.
+          </p>
           <form action="/api/control-plane/policy-versions/update" method="post">
             <input type="hidden" name="policyId" value={policy.id} />
             <input type="hidden" name="versionId" value={draft.id} />

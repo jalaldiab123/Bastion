@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { hasPermission } from '@bastion/auth';
 import { listApprovalRequests } from '@bastion/db';
 import { approvalPageSchema, approvalStatusFilterSchema } from '@bastion/shared';
+import { EmptyState, PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../../server/page-session';
 import { getWebRuntime } from '../../../server/runtime';
@@ -37,12 +38,16 @@ export default async function ApprovalsPage({
 
   return (
     <>
-      <p className="eyebrow">Human review workflow</p>
-      <h1>Approvals</h1>
-      <p>
-        Approval is informational workflow state only. Bastion does not execute tools or issue
-        execution permits.
-      </p>
+      <PageHeader
+        eyebrow="Operations"
+        title="Approvals"
+        description={
+          <p>
+            Approval is informational workflow state only. Bastion does not execute tools or issue
+            execution permits.
+          </p>
+        }
+      />
       <nav aria-label="Approval status filters" className="pagination">
         <Link href="/app/approvals">All</Link>
         {(['pending', 'approved', 'rejected', 'expired'] as const).map((value) => (
@@ -51,32 +56,63 @@ export default async function ApprovalsPage({
           </Link>
         ))}
       </nav>
-      <div className="card-list">
-        {approvals.items.length === 0 ? <p>No approval requests match this view.</p> : null}
-        {approvals.items.map((approval) => (
-          <section key={approval.approvalRequestId}>
-            <h2>{approval.status}</h2>
-            <p>
-              {approval.agentDisplayName} · {approval.environmentName} · {approval.tool} /{' '}
-              {approval.action}
-            </p>
-            <p>
-              Reason: {approval.reasonCode} · Resource: {approval.resourceType ?? 'Not supplied'}
-            </p>
-            <p>
-              Created{' '}
-              <time dateTime={approval.createdAt.toISOString()}>
-                {approval.createdAt.toLocaleString()}
-              </time>{' '}
-              · Pending until{' '}
-              <time dateTime={approval.pendingExpiresAt.toISOString()}>
-                {approval.pendingExpiresAt.toLocaleString()}
-              </time>
-            </p>
-            <Link href={`/app/approvals/${approval.approvalRequestId}`}>Review approval</Link>
-          </section>
-        ))}
-      </div>
+      {approvals.items.length === 0 ? (
+        <EmptyState title="No matching approval requests">
+          The selected queue is currently clear.
+        </EmptyState>
+      ) : (
+        <div className="table-shell">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Agent</th>
+                <th>Proposed action</th>
+                <th>Reason</th>
+                <th>Pending expiry</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {approvals.items.map((approval) => (
+                <tr key={approval.approvalRequestId}>
+                  <td>
+                    <StatusBadge status={approval.status} />
+                  </td>
+                  <td>
+                    <span className="table-primary">{approval.agentDisplayName}</span>
+                    <span className="table-secondary">{approval.environmentName}</span>
+                  </td>
+                  <td>
+                    <span className="table-primary">
+                      {approval.tool} / {approval.action}
+                    </span>
+                    <span className="table-secondary">
+                      {approval.resourceType ?? 'No resource type'}
+                    </span>
+                  </td>
+                  <td>{approval.reasonCode}</td>
+                  <td className="timestamp">
+                    <time dateTime={approval.pendingExpiresAt.toISOString()}>
+                      {approval.pendingExpiresAt.toLocaleString()}
+                    </time>
+                  </td>
+                  <td>
+                    <Link
+                      className="table-link"
+                      href={`/app/approvals/${approval.approvalRequestId}`}
+                    >
+                      Review approval
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <nav aria-label="Approval pages" className="pagination">
         {approvals.page > 1 ? <Link href={pageHref(approvals.page - 1)}>Previous</Link> : null}
         {approvals.hasNextPage ? <Link href={pageHref(approvals.page + 1)}>Next</Link> : null}

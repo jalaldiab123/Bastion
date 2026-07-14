@@ -4,7 +4,7 @@
 
 ## Guiding decisions
 
-Bastion is a small TypeScript monorepo with two principal deployable services: a Next.js control plane and a Fastify runtime gateway. PostgreSQL is the initial system of record. Shared workspace packages define database access, authentication/authorization, policy evaluation, audit emission, types, configuration, UI, and observability. The runtime is kept stateless where possible; Redis/BullMQ is not part of the initial design.
+Bastion is a small TypeScript monorepo with three deployables: a private Next.js control plane, a public static-content-only Next.js marketing application, and a Fastify runtime gateway. Only the first two are websites. PostgreSQL is the initial system of record. Shared workspace packages define database access, authentication/authorization, policy evaluation, audit emission, types, configuration, visual UI, and observability. The public marketing application may share visual UI only and cannot import private services. The runtime is kept stateless where possible; Redis/BullMQ is not part of the initial design.
 
 This separation isolates human administrative traffic from latency-sensitive agent authorization without introducing unnecessary microservices. It is a security aid, not a complete security boundary: both planes must independently authenticate, authorize, scope, validate, and audit operations.
 

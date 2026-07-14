@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
 import { listAgents, listOrganizationEnvironments } from '@bastion/db';
+import { PageHeader } from '@bastion/ui';
 
 import { currentPageSession } from '../../../../server/page-session';
 import { getWebRuntime } from '../../../../server/runtime';
@@ -25,15 +26,21 @@ export default async function PolicySimulatorPage() {
 
   return (
     <>
-      <p className="eyebrow">Side-effect-free analysis</p>
-      <h1>Policy simulator</h1>
-      <p>
-        Policy simulation — no action was executed. It evaluates currently active published versions
-        and does not create a runtime authorization decision or approval.
-      </p>
-      <p>
-        <Link href="/app/policies">Back to policies</Link>
-      </p>
+      <PageHeader
+        actions={
+          <Link className="button-link button--secondary" href="/app/policies">
+            Back to policies
+          </Link>
+        }
+        eyebrow="Side-effect-free analysis"
+        title="Policy simulator"
+        description={
+          <p>
+            Evaluate active published policy safely. No action is executed, and no runtime
+            authorization decision or approval is created.
+          </p>
+        }
+      />
       <PolicySimulator
         agents={agents
           .filter((agent) => agent.status === 'active')

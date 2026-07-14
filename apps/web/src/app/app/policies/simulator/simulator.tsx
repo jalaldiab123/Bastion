@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 
 import type { PolicyEvaluationResult } from '@bastion/policy-engine';
+import { StatusBadge } from '@bastion/ui';
 
 type Option = Readonly<{ id: string; label: string }>;
 
@@ -41,55 +42,66 @@ export function PolicySimulator({
 
   return (
     <>
-      <form onSubmit={submit}>
-        <label htmlFor="simulationEnvironment">Environment</label>
-        <select id="simulationEnvironment" name="environmentId" required>
-          <option value="">Select an environment</option>
-          {environments.map((environment) => (
-            <option key={environment.id} value={environment.id}>
-              {environment.label}
-            </option>
-          ))}
-        </select>
-        <label htmlFor="simulationAgent">Agent</label>
-        <select id="simulationAgent" name="agentId" required>
-          <option value="">Select an active agent</option>
-          {agents.map((agent) => (
-            <option key={agent.id} value={agent.id}>
-              {agent.label}
-            </option>
-          ))}
-        </select>
-        <label htmlFor="simulationTool">Tool</label>
-        <input
-          id="simulationTool"
-          name="tool"
-          defaultValue="invoice_payment"
-          maxLength={64}
-          required
-        />
-        <label htmlFor="simulationAction">Action</label>
-        <input id="simulationAction" name="action" defaultValue="create" maxLength={64} required />
-        <label htmlFor="simulationResource">Resource type (optional)</label>
-        <input id="simulationResource" name="resourceType" maxLength={64} />
-        <label htmlFor="simulationAttributes">Attributes JSON</label>
-        <textarea
-          id="simulationAttributes"
-          className="policy-document"
-          name="attributes"
-          defaultValue={'{\n  "amount": 500,\n  "currency": "USD"\n}'}
-          maxLength={65_536}
-          spellCheck={false}
-          required
-        />
-        <button type="submit" disabled={pending}>
-          {pending ? 'Simulating…' : 'Simulate'}
-        </button>
-      </form>
+      <section className="panel">
+        <form onSubmit={submit}>
+          <label htmlFor="simulationEnvironment">Environment</label>
+          <select id="simulationEnvironment" name="environmentId" required>
+            <option value="">Select an environment</option>
+            {environments.map((environment) => (
+              <option key={environment.id} value={environment.id}>
+                {environment.label}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="simulationAgent">Agent</label>
+          <select id="simulationAgent" name="agentId" required>
+            <option value="">Select an active agent</option>
+            {agents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.label}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="simulationTool">Tool</label>
+          <input
+            id="simulationTool"
+            name="tool"
+            defaultValue="invoice_payment"
+            maxLength={64}
+            required
+          />
+          <label htmlFor="simulationAction">Action</label>
+          <input
+            id="simulationAction"
+            name="action"
+            defaultValue="create"
+            maxLength={64}
+            required
+          />
+          <label htmlFor="simulationResource">Resource type (optional)</label>
+          <input id="simulationResource" name="resourceType" maxLength={64} />
+          <label htmlFor="simulationAttributes">Attributes JSON</label>
+          <textarea
+            id="simulationAttributes"
+            className="policy-document"
+            name="attributes"
+            defaultValue={'{\n  "amount": 500,\n  "currency": "USD"\n}'}
+            maxLength={65_536}
+            spellCheck={false}
+            required
+          />
+          <button type="submit" disabled={pending}>
+            {pending ? 'Simulating…' : 'Simulate'}
+          </button>
+        </form>
+      </section>
       {error ? <p role="alert">The simulation request was rejected.</p> : null}
       {result === null ? null : (
-        <section aria-live="polite">
-          <h2>Simulation result: {result.effect}</h2>
+        <section aria-live="polite" className="panel">
+          <div className="panel-header">
+            <h2>Simulation result</h2>
+            <StatusBadge status={result.effect} />
+          </div>
           <p>
             Reason: {result.reasonCode} · Default deny: {result.defaulted ? 'Yes' : 'No'} · Engine:{' '}
             {result.engineVersion}
