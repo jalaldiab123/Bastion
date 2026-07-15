@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { and, desc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 
+import { hasPermission } from '@bastion/auth';
+
 import {
   approvalContextSchema,
   approvalResolutionNoteSchema,
@@ -102,6 +104,7 @@ export type ApprovalDetail = ApprovalListItem &
     resolvedByDisplayName: string | null;
     resolvedByRole: Role | null;
     reviewerNote: string | null;
+    sensitiveTelemetryRedacted: boolean;
   }>;
 
 export type ApprovalStatusOperationResult =
@@ -440,13 +443,19 @@ export async function getApprovalRequest(
   const parsedId = opaqueIdSchema.safeParse(approvalRequestId);
   if (!parsedId.success) throw new DomainError('not_found');
   return database.db.transaction(async (transaction) => {
-    await authorizeTenantRead(transaction, context, organizationId, 'approvals:view');
+    const { actorRole } = await authorizeTenantRead(
+      transaction,
+      context,
+      organizationId,
+      'approvals:view',
+    );
+    const mayViewSensitive = hasPermission(actorRole, 'sensitive_telemetry:view');
     const now = await readDatabaseTime(transaction);
     const [row] = await transaction
       .select({
         action: authorizationRequests.action,
         agentDisplayName: agents.displayName,
-        approvalContext: approvalRequests.approvalContext,
+        ...(mayViewSensitive ? { approvalContext: approvalRequests.approvalContext } : {}),
         approvalRequestId: approvalRequests.id,
         approvedValidUntil: approvalResolutions.approvedValidUntil,
         authorizationDecisionId: approvalRequests.authorizationDecisionId,
@@ -517,10 +526,11 @@ export async function getApprovalRequest(
       )
       .limit(1);
     if (row === undefined) throw new DomainError('not_found');
+    const storedContext = 'approvalContext' in row ? row.approvalContext : null;
     const contextResult =
-      row.approvalContext === null
+      storedContext === null
         ? { success: true as const, data: {} satisfies ApprovalContext }
-        : approvalContextSchema.safeParse(row.approvalContext);
+        : approvalContextSchema.safeParse(storedContext);
     const evidence = validateApprovalEvidence(row);
     if (!contextResult.success || evidence === null) throw new DomainError('not_found');
     const lifecycle: ApprovalLifecycleRow = {
@@ -566,6 +576,7 @@ export async function getApprovalRequest(
       reviewerNote: row.reviewerNote,
       resourceType: row.resourceType,
       status: deriveEffectiveStatus(lifecycle, now),
+      sensitiveTelemetryRedacted: !mayViewSensitive,
       tool: row.tool,
     };
   });

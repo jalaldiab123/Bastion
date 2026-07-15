@@ -32,7 +32,10 @@ function session(role: Role) {
   };
 }
 
-function detail(status: 'approved' | 'expired' | 'pending' | 'rejected' = 'pending') {
+function detail(
+  status: 'approved' | 'expired' | 'pending' | 'rejected' = 'pending',
+  sensitiveTelemetryRedacted = false,
+) {
   return {
     action: 'create',
     agentDisplayName: 'Synthetic agent',
@@ -70,6 +73,7 @@ function detail(status: 'approved' | 'expired' | 'pending' | 'rejected' = 'pendi
     reviewerNote: null,
     resourceType: 'invoice',
     status,
+    sensitiveTelemetryRedacted,
     tool: 'invoice_payment',
   };
 }
@@ -86,6 +90,8 @@ describe('approval pages', () => {
     'renders bounded review actions for %s without execution authority or hidden sensitive state',
     async (role) => {
       currentPageSession.mockResolvedValue(session(role));
+      const restricted = role === 'operator';
+      getApprovalRequest.mockResolvedValue(detail('pending', restricted));
       const { default: ApprovalPage } =
         await import('../src/app/app/approvals/[approvalRequestId]/page');
       const html = renderToStaticMarkup(
@@ -95,8 +101,13 @@ describe('approval pages', () => {
       expect(html).not.toContain('immutable');
       expect(html).toContain('Approve for bounded validity');
       expect(html).toContain('does not execute the action or issue an execution grant');
-      expect(html).toContain('&lt;script&gt;context-sentinel&lt;/script&gt;');
-      expect(html).not.toContain('<script>context-sentinel</script>');
+      if (restricted) {
+        expect(html).toContain('Optional approval context is redacted for this role');
+        expect(html).not.toContain('context-sentinel');
+      } else {
+        expect(html).toContain('&lt;script&gt;context-sentinel&lt;/script&gt;');
+        expect(html).not.toContain('<script>context-sentinel</script>');
+      }
       expect(html).not.toContain('credential-sentinel');
       expect(html).not.toContain('idempotency-sentinel');
       expect(html).not.toContain('attribute-sentinel');
@@ -105,12 +116,14 @@ describe('approval pages', () => {
 
   it('lets viewers review but never renders resolution controls', async () => {
     currentPageSession.mockResolvedValue(session('viewer'));
+    getApprovalRequest.mockResolvedValue(detail('pending', true));
     const { default: ApprovalPage } =
       await import('../src/app/app/approvals/[approvalRequestId]/page');
     const html = renderToStaticMarkup(
       await ApprovalPage({ params: Promise.resolve({ approvalRequestId }) }),
     );
     expect(html).toContain('Review context');
+    expect(html).toContain('Optional approval context is redacted for this role');
     expect(html).not.toContain('Approve for bounded validity');
     expect(html).not.toContain('Reject</button>');
   });

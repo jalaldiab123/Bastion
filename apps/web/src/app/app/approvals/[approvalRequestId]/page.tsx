@@ -106,15 +106,20 @@ export default async function ApprovalDetailPage({
       <section className="panel">
         <h2>Review context</h2>
         <p>This is untrusted display-only context and was not used for policy evaluation.</p>
-        {approval.context.length === 0 ? <p>No optional approval context was supplied.</p> : null}
-        <dl className="detail-grid">
-          {approval.context.map((item) => (
-            <div key={item.key}>
-              <dt>{item.key}</dt>
-              <dd>{displayContextValue(item.value)}</dd>
-            </div>
-          ))}
-        </dl>
+        {approval.sensitiveTelemetryRedacted ? (
+          <p>Optional approval context is redacted for this role.</p>
+        ) : approval.context.length === 0 ? (
+          <p>No optional approval context was supplied.</p>
+        ) : (
+          <dl className="detail-grid">
+            {approval.context.map((item) => (
+              <div key={item.key}>
+                <dt>{item.key}</dt>
+                <dd>{displayContextValue(item.value)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </section>
       <section>
         <h2>Matched rules</h2>

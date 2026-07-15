@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export * from './phase8.js';
+
 export const USER_STATUSES = ['active', 'disabled'] as const;
 export const ORGANIZATION_STATUSES = ['active', 'disabled'] as const;
 export const MEMBERSHIP_ROLES = ['owner', 'admin', 'security_admin', 'operator', 'viewer'] as const;

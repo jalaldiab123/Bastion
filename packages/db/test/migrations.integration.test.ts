@@ -24,11 +24,11 @@ async function waitForDatabaseConnectionsToClose(admin: Pool, databaseName: stri
 }
 
 describe('reviewed migration chain', () => {
-  it('applies 0000 through 0007 to a disposable local database and cleans it up', async () => {
+  it('applies 0000 through 0008 to a disposable local database and cleans it up', async () => {
     const sourceUrl = parseDatabaseConfig(process.env).databaseUrl;
     assertLocalDatabaseUrl(sourceUrl, 'Migration integration test');
-    const databaseName = `bastion_phase7_${randomUUID().replaceAll('-', '_')}`;
-    if (!/^bastion_phase7_[a-z0-9_]+$/u.test(databaseName)) {
+    const databaseName = `bastion_phase8_${randomUUID().replaceAll('-', '_')}`;
+    if (!/^bastion_phase8_[a-z0-9_]+$/u.test(databaseName)) {
       throw new Error('Unsafe temporary database name');
     }
     const adminUrl = new URL(sourceUrl);
@@ -64,16 +64,21 @@ describe('reviewed migration chain', () => {
         'environments',
         'execution_results',
         'executions',
+        'incident_action_links',
+        'incident_events',
+        'incidents',
         'organization_memberships',
         'organizations',
         'policies',
         'policy_versions',
         'system_migration_probe',
+        'telemetry_data_control_keys',
+        'telemetry_data_controls',
         'user_sessions',
         'users',
       ]);
       const constraints = await target.query<{ constraint_name: string }>(
-        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions', 'authorization_requests', 'authorization_decisions', 'agent_authorization_rate_limits', 'agent_approval_status_rate_limits', 'approval_requests', 'approval_resolutions', 'executions', 'execution_results', 'agent_execution_write_rate_limits', 'agent_execution_status_rate_limits')`,
+        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions', 'authorization_requests', 'authorization_decisions', 'agent_authorization_rate_limits', 'agent_approval_status_rate_limits', 'approval_requests', 'approval_resolutions', 'executions', 'execution_results', 'agent_execution_write_rate_limits', 'agent_execution_status_rate_limits', 'incidents', 'incident_events', 'incident_action_links', 'telemetry_data_controls', 'telemetry_data_control_keys')`,
       );
       const names = new Set(constraints.rows.map((row) => row.constraint_name));
       expect(names).toContain('agents_environment_tenant_fk');
@@ -102,6 +107,12 @@ describe('reviewed migration chain', () => {
       expect(names).toContain('execution_results_execution_tenant_fk');
       expect(names).toContain('agent_execution_write_rate_limits_credential_tenant_fk');
       expect(names).toContain('agent_execution_status_rate_limits_credential_tenant_fk');
+      expect(names).toContain('incidents_environment_tenant_fk');
+      expect(names).toContain('incident_events_incident_tenant_fk');
+      expect(names).toContain('incident_events_action_tenant_fk');
+      expect(names).toContain('incident_action_links_action_tenant_fk');
+      expect(names).toContain('telemetry_data_controls_environment_tenant_fk');
+      expect(names).toContain('telemetry_data_control_keys_settings_fk');
       const destructive = await target.query<{ delete_rule: string }>(
         `select rc.delete_rule
            from information_schema.referential_constraints rc
@@ -118,6 +129,14 @@ describe('reviewed migration chain', () => {
       );
       expect(executionForeignKeys.rows.length).toBeGreaterThan(0);
       expect(executionForeignKeys.rows.every((row) => row.delete_rule === 'RESTRICT')).toBe(true);
+      const phase8ForeignKeys = await target.query<{ delete_rule: string }>(
+        `select rc.delete_rule
+           from information_schema.referential_constraints rc
+          where rc.constraint_schema = 'public'
+            and (rc.constraint_name like 'incidents_%' or rc.constraint_name like 'incident_%' or rc.constraint_name like 'telemetry_data_%')`,
+      );
+      expect(phase8ForeignKeys.rows.length).toBeGreaterThan(0);
+      expect(phase8ForeignKeys.rows.every((row) => row.delete_rule === 'RESTRICT')).toBe(true);
     } finally {
       try {
         await target?.end();

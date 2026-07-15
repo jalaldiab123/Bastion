@@ -33,6 +33,7 @@ const webSchema = baseSchema.extend({
   APPROVAL_VALIDITY_TTL_SECONDS: approvalValidityTtlSchema,
   BASTION_DEMO_MODE: booleanEnvironmentSchema.optional().default(false),
   DEV_AUTH_ENABLED: booleanEnvironmentSchema,
+  EXECUTION_START_TTL_SECONDS: executionStartTtlSchema,
   PORT: portSchema,
   WEB_ORIGIN: z.url(),
 });
@@ -78,6 +79,7 @@ export type WebConfig = BaseConfig &
     approvalValidityTtlSeconds: number;
     demoModeEnabled: boolean;
     developmentAuthEnabled: boolean;
+    executionStartTtlSeconds: number;
     origin: string;
     port: number;
   }>;
@@ -141,6 +143,7 @@ export function parseWebConfig(environment: NodeJS.ProcessEnv): WebConfig {
     approvalValidityTtlSeconds: values.APPROVAL_VALIDITY_TTL_SECONDS,
     demoModeEnabled: values.BASTION_DEMO_MODE,
     developmentAuthEnabled: values.DEV_AUTH_ENABLED,
+    executionStartTtlSeconds: values.EXECUTION_START_TTL_SECONDS,
     environment: values.NODE_ENV,
     logLevel: values.LOG_LEVEL,
     origin: new URL(values.WEB_ORIGIN).origin,

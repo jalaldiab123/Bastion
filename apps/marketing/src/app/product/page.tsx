@@ -99,12 +99,13 @@ export default function ProductPage() {
           <div className="future-panel">
             <div>
               <p className="eyebrow">Upcoming</p>
-              <h2>SDKs, integrations, and governed history</h2>
+              <h2>SDKs, integrations, and operational automation</h2>
             </div>
             <p>
-              SDKs, native tool integrations, independently verified execution, full governed-agent
-              timelines, analytics, incident investigation, and export workflows are planned
-              capabilities—not current product claims.
+              SDKs, native tool integrations, independently verified execution, automated incident
+              detection, advanced analytics, alerts, and export workflows are planned
+              capabilities—not current product claims. Governed history, bounded observability,
+              manual incidents, and environment-level telemetry controls are available today.
             </p>
           </div>
         </div>

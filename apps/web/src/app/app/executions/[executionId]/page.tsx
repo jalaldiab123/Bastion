@@ -73,7 +73,11 @@ export default async function ExecutionDetailPage({
           <dt>Resource type</dt>
           <dd>{execution.resourceType ?? 'Not supplied'}</dd>
           <dt>External reference</dt>
-          <dd>{execution.externalReference ?? 'Not supplied'}</dd>
+          <dd>
+            {execution.sensitiveTelemetryRedacted
+              ? 'Redacted for this role'
+              : (execution.externalReference ?? 'Not supplied')}
+          </dd>
           <dt>Authorization decision</dt>
           <dd>
             <Link href={`/app/authorization-decisions/${execution.authorizationDecisionId}`}>
@@ -113,15 +117,20 @@ export default async function ExecutionDetailPage({
       <section className="panel">
         <h2>Reported result metadata</h2>
         <p>Bounded agent-supplied display data. Bastion has not independently verified it.</p>
-        {execution.resultMetadata.length === 0 ? <p>No result metadata was supplied.</p> : null}
-        <dl className="detail-grid">
-          {execution.resultMetadata.map((item) => (
-            <div key={item.key}>
-              <dt>{item.key}</dt>
-              <dd>{displayValue(item.value)}</dd>
-            </div>
-          ))}
-        </dl>
+        {execution.sensitiveTelemetryRedacted ? (
+          <p>Optional telemetry is redacted for this role.</p>
+        ) : execution.resultMetadata.length === 0 ? (
+          <p>No result metadata was supplied.</p>
+        ) : (
+          <dl className="detail-grid">
+            {execution.resultMetadata.map((item) => (
+              <div key={item.key}>
+                <dt>{item.key}</dt>
+                <dd>{displayValue(item.value)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </section>
       <section className="panel">
         <h2>Matched policy rules</h2>

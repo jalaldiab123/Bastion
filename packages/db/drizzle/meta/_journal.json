@@ -57,6 +57,13 @@
       "when": 1784065505700,
       "tag": "0007_dear_eternity",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1784141153118,
+      "tag": "0008_lively_amazoness",
+      "breakpoints": true
     }
   ]
 }

@@ -216,9 +216,51 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 - **Deferred work:** Independently verifiable tool receipts, signed executor attestations, native
   connectors, anomaly detection, retention/export policy, and investigation tooling.
 
+### T20 — Governed-history inconsistency or tenant leakage (I/T)
+
+- **Threat:** A join, filter, cursor, or stale clock produces a mixed lifecycle, exposes another
+  tenant, or misstates expiry.
+- **Affected assets:** Tenant confidentiality, investigations, and operator decisions.
+- **Planned mitigation:** Every relationship and predicate is organization-qualified; filters run
+  in PostgreSQL before a bounded limit; stable time/ID cursors; one fresh PostgreSQL timestamp and a
+  repeatable-read transaction per response; corrupted relationships fail to `unavailable` or safe
+  not-found; two-tenant and boundary tests.
+- **Residual risk:** Complex joins can contain implementation defects, and Phase 7 records do not
+  preserve the historical allow TTL configuration.
+- **Deferred work:** Pilot-scale query review, stored configuration provenance, PostgreSQL RLS
+  evaluation, and independent tenant-isolation testing.
+
+### T21 — Incident text or optional telemetry disclosure (I/E)
+
+- **Threat:** Customer-controlled notes, approval context, references, or result metadata contain
+  secrets/XSS payloads or are exposed to lower-privileged users and logs.
+- **Affected assets:** Customer confidential data, credentials, browser sessions, and investigation
+  integrity.
+- **Planned mitigation:** Strict bounded scalar schemas, React text escaping, no arbitrary JSON
+  rendering, audit/log metadata allowlists, built-in protected-key rejection, environment capture
+  modes, and `sensitive_telemetry:view`. Operator/viewer queries do not select sensitive columns.
+- **Residual risk:** Allowed values remain untrusted customer data and privileged viewers may see
+  sensitive content supplied under permissive settings.
+- **Deferred work:** Field classification, encryption/tokenization, retention/deletion, access
+  reviews, DLP, and customer-managed exports.
+
+### T22 — Telemetry-control race or idempotency reinterpretation (T/R)
+
+- **Threat:** A settings change races a new lifecycle write, silently strips fields, or changes the
+  meaning of an already committed idempotent request.
+- **Affected assets:** Request integrity, durable evidence, and configuration accountability.
+- **Planned mitigation:** Common organization-first lock order; current settings loaded inside the
+  lifecycle transaction; disallowed fields reject rather than strip; committed same-key replay is
+  returned before current-setting enforcement; new keys use current committed settings; safe audit
+  events contain modes/counts but no configured keys or values.
+- **Residual risk:** Organization and credential serialization favors correctness over throughput;
+  old records remain visible under the permissions in effect at read time.
+- **Deferred work:** Benchmarks, finer-grained locking if justified, retroactive data lifecycle
+  tools, and database-role separation.
+
 ## Abuse and failure cases to test
 
-Before MVP acceptance, automated testing must cover two-tenant known-ID access; revoked/expired/wrong-agent keys; same/different-payload idempotency retries; policy input type/missing/boundary cases; evaluator error/default deny; overlapping effects; oversized/deep payload rejection; cross-agent status reads; approval authorization, expiry, reuse and concurrency; execution eligibility, one-start/one-result uniqueness, rotated credentials, lock races and result privacy; changed request digest; redaction sentinel leakage; audit/state atomicity; and database/telemetry failure behavior.
+Before MVP acceptance, automated testing must cover two-tenant known-ID access; revoked/expired/wrong-agent keys; same/different-payload idempotency retries; policy input type/missing/boundary cases; evaluator error/default deny; overlapping effects; oversized/deep payload rejection; cross-agent status reads; approval authorization, expiry, reuse and concurrency; execution eligibility, one-start/one-result uniqueness, rotated credentials, lock races and result privacy; governed-history filters/cursors/time boundaries; incident version/link races; telemetry-control normalization, replay, and settings races; sensitive-column omission; changed request digest; redaction sentinel leakage; audit/state atomicity; and database/telemetry failure behavior.
 
 ## Review triggers
 

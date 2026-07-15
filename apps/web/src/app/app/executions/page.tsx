@@ -77,7 +77,11 @@ export default async function ExecutionsPage({
                       {execution.resultCode ?? 'No result code'}
                     </span>
                   </td>
-                  <td>{execution.externalReference ?? 'Not supplied'}</td>
+                  <td>
+                    {execution.sensitiveTelemetryRedacted
+                      ? 'Redacted for this role'
+                      : (execution.externalReference ?? 'Not supplied')}
+                  </td>
                   <td className="timestamp">
                     <time dateTime={execution.startedAt.toISOString()}>
                       {execution.startedAt.toLocaleString()}

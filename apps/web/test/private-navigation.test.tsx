@@ -59,6 +59,10 @@ describe('private application shell', () => {
     expect(html).toContain('Open control plane navigation');
     expect(html).toContain('Authorization decisions');
     expect(html).toContain('Executions');
+    expect(html).toContain('History');
+    expect(html).toContain('Observability');
+    expect(html).toContain('Incidents');
+    expect(html).toContain('Data controls');
     expect(html).toContain('Policy simulator');
     expect(html).toContain('2 active environments');
     expect(html).toContain('href="/app/activity"');
@@ -71,6 +75,10 @@ describe('private application shell', () => {
     const html = renderToStaticMarkup(await Layout({ children: <p>private</p> }));
     expect(html).toContain('Policies');
     expect(html).toContain('Executions');
+    expect(html).toContain('History');
+    expect(html).toContain('Observability');
+    expect(html).toContain('Incidents');
+    expect(html).not.toContain('Data controls');
     expect(html).not.toContain('Policy simulator');
     expect(html).not.toContain('href="/app/activity"');
   });

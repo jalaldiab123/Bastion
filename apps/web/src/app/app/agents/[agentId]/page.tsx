@@ -69,6 +69,13 @@ export default async function AgentDetailPage({
           </dd>
         </div>
       </dl>
+      {hasPermission(actorRole, 'history:view') ? (
+        <p>
+          <Link className="button-link" href={`/app/agents/${agent.id}/history`}>
+            View governed agent history
+          </Link>
+        </p>
+      ) : null}
       {hasPermission(actorRole, 'agents:update') ? (
         <section>
           <h2>Agent metadata</h2>

@@ -37,10 +37,15 @@ import {
   environments,
   executionResults,
   executions,
+  incidentActionLinks,
+  incidentEvents,
+  incidents,
   organizationMemberships,
   organizations,
   policies,
   policyVersions,
+  telemetryDataControlKeys,
+  telemetryDataControls,
   users,
 } from './schema.js';
 import { DEVELOPMENT_USERS } from './seed-development.js';
@@ -62,6 +67,7 @@ const DEMO_AGENTS = {
   support: '62000000-0000-4000-8000-000000000002',
 } as const;
 const DEMO_CREDENTIAL_ID = '63000000-0000-4000-8000-000000000001';
+const DEMO_INCIDENT_ID = '6c000000-0000-4000-8000-000000000001';
 const DEMO_POLICIES = {
   legacy: {
     id: '64000000-0000-4000-8000-000000000003',
@@ -774,6 +780,155 @@ export async function seedDevelopmentDemoWorkspace(
       }
     }
 
+    const dataControlRows = [
+      {
+        approvalContextMode: 'allowlist' as const,
+        environmentId: DEMO_ENVIRONMENTS.production,
+        externalReferenceMode: 'allow_safe' as const,
+        resultMetadataMode: 'allowlist' as const,
+      },
+      {
+        approvalContextMode: 'reject' as const,
+        environmentId: DEMO_ENVIRONMENTS.sandbox,
+        externalReferenceMode: 'reject' as const,
+        resultMetadataMode: 'reject' as const,
+      },
+    ];
+    for (const control of dataControlRows) {
+      await transaction
+        .insert(telemetryDataControls)
+        .values({
+          ...control,
+          organizationId: DEVELOPMENT_DEMO_ORGANIZATION_ID,
+          updatedAt: now,
+          updatedByUserId: OWNER_ID,
+          version: 1,
+        })
+        .onConflictDoUpdate({
+          set: {
+            approvalContextMode: control.approvalContextMode,
+            externalReferenceMode: control.externalReferenceMode,
+            resultMetadataMode: control.resultMetadataMode,
+            updatedAt: now,
+            updatedByUserId: OWNER_ID,
+            version: 1,
+          },
+          target: [telemetryDataControls.organizationId, telemetryDataControls.environmentId],
+        });
+      await transaction
+        .delete(telemetryDataControlKeys)
+        .where(
+          sql`${telemetryDataControlKeys.organizationId} = ${DEVELOPMENT_DEMO_ORGANIZATION_ID} and ${telemetryDataControlKeys.environmentId} = ${control.environmentId}`,
+        );
+    }
+    await transaction.insert(telemetryDataControlKeys).values([
+      ...['amount', 'currency', 'vendor'].map((normalizedKey) => ({
+        category: 'approval_context' as const,
+        disposition: 'allow' as const,
+        environmentId: DEMO_ENVIRONMENTS.production,
+        normalizedKey,
+        organizationId: DEVELOPMENT_DEMO_ORGANIZATION_ID,
+      })),
+      {
+        category: 'result_metadata' as const,
+        disposition: 'allow' as const,
+        environmentId: DEMO_ENVIRONMENTS.production,
+        normalizedKey: 'simulated',
+        organizationId: DEVELOPMENT_DEMO_ORGANIZATION_ID,
+      },
+    ]);
+
+    await transaction
+      .insert(incidents)
+      .values({
+        createdAt: minutesBefore(now, 16),
+        createdByUserId: OWNER_ID,
+        environmentId: DEMO_ENVIRONMENTS.production,
+        id: DEMO_INCIDENT_ID,
+        organizationId: DEVELOPMENT_DEMO_ORGANIZATION_ID,
+        resolvedAt: null,
+        severity: 'high',
+        status: 'investigating',
+        summary: 'Synthetic investigation of a blocked invoice-payment proposal.',
+        title: 'Repeated blocked payment review',
+        updatedAt: minutesBefore(now, 14),
+        version: 2,
+      })
+      .onConflictDoUpdate({
+        set: {
+          resolvedAt: null,
+          severity: 'high',
+          status: 'investigating',
+          summary: 'Synthetic investigation of a blocked invoice-payment proposal.',
+          title: 'Repeated blocked payment review',
+          updatedAt: minutesBefore(now, 14),
+          version: 2,
+        },
+        target: incidents.id,
+      });
+    await transaction
+      .insert(incidentActionLinks)
+      .values({
+        authorizationRequestId: '65000000-0000-4000-8000-000000000002',
+        incidentId: DEMO_INCIDENT_ID,
+        linkedAt: minutesBefore(now, 14),
+        linkedByUserId: OWNER_ID,
+        organizationId: DEVELOPMENT_DEMO_ORGANIZATION_ID,
+      })
+      .onConflictDoUpdate({
+        set: { linkedAt: minutesBefore(now, 14), linkedByUserId: OWNER_ID },
+        target: [
+          incidentActionLinks.organizationId,
+          incidentActionLinks.incidentId,
+          incidentActionLinks.authorizationRequestId,
+        ],
+      });
+    const incidentEventRows = [
+      {
+        authorizationRequestId: null,
+        eventType: 'created' as const,
+        id: '6d000000-0000-4000-8000-000000000001',
+        occurredAt: minutesBefore(now, 16),
+        previousStatus: null,
+        newStatus: null,
+      },
+      {
+        authorizationRequestId: null,
+        eventType: 'status_changed' as const,
+        id: '6d000000-0000-4000-8000-000000000002',
+        occurredAt: minutesBefore(now, 15),
+        previousStatus: 'open' as const,
+        newStatus: 'investigating' as const,
+      },
+      {
+        authorizationRequestId: '65000000-0000-4000-8000-000000000002',
+        eventType: 'action_linked' as const,
+        id: '6d000000-0000-4000-8000-000000000003',
+        occurredAt: minutesBefore(now, 14),
+        previousStatus: null,
+        newStatus: null,
+      },
+    ];
+    for (const event of incidentEventRows) {
+      await transaction
+        .insert(incidentEvents)
+        .values({
+          actorUserId: OWNER_ID,
+          authorizationRequestId: event.authorizationRequestId,
+          eventType: event.eventType,
+          id: event.id,
+          incidentId: DEMO_INCIDENT_ID,
+          newSeverity: null,
+          newStatus: event.newStatus,
+          note: null,
+          occurredAt: event.occurredAt,
+          organizationId: DEVELOPMENT_DEMO_ORGANIZATION_ID,
+          previousSeverity: null,
+          previousStatus: event.previousStatus,
+        })
+        .onConflictDoNothing({ target: incidentEvents.id });
+    }
+
     const eventRows: readonly Readonly<{
       eventType: AdministrativeAuditEventType;
       id: string;
@@ -842,6 +997,43 @@ export async function seedDevelopmentDemoWorkspace(
         minutesAgo: 360,
         targetId: DEMO_POLICIES.legacy.id,
         targetType: 'policy',
+      },
+      {
+        eventType: 'incident.created',
+        id: '69000000-0000-4000-8000-000000000008',
+        metadata: { environmentScoped: true, severity: 'high' },
+        minutesAgo: 16,
+        targetId: DEMO_INCIDENT_ID,
+        targetType: 'incident',
+      },
+      {
+        eventType: 'incident.action_linked',
+        id: '69000000-0000-4000-8000-000000000009',
+        metadata: {
+          governedActionId: '65000000-0000-4000-8000-000000000002',
+          incidentEventId: '6d000000-0000-4000-8000-000000000003',
+        },
+        minutesAgo: 14,
+        targetId: DEMO_INCIDENT_ID,
+        targetType: 'incident',
+      },
+      {
+        eventType: 'data_controls.updated',
+        id: '69000000-0000-4000-8000-000000000010',
+        metadata: {
+          approvalAllowedCount: 3,
+          approvalBlockedCount: 0,
+          approvalContextMode: 'allowlist',
+          environmentId: DEMO_ENVIRONMENTS.production,
+          externalReferenceMode: 'allow_safe',
+          resultAllowedCount: 1,
+          resultBlockedCount: 0,
+          resultMetadataMode: 'allowlist',
+          version: 1,
+        },
+        minutesAgo: 20,
+        targetId: DEMO_ENVIRONMENTS.production,
+        targetType: 'environment_data_controls',
       },
     ];
     for (const auditEvent of eventRows) {

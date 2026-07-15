@@ -343,7 +343,8 @@ export default function HomePage() {
           </div>
           <p className="telemetry-boundary">
             Bastion governs and records actions routed through its authorization and telemetry
-            layer.
+            layer. Governed history and bounded observability are derived from those committed
+            records; execution reports remain assertions supplied by the agent.
           </p>
         </div>
       </section>

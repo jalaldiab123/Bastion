@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** Evolving MVP architecture; implemented through local Phase 7
+**Status:** Evolving MVP architecture; implemented locally through Phase 8
 
 ## Guiding decisions
 
@@ -10,11 +10,11 @@ This separation isolates human administrative traffic from latency-sensitive age
 
 ## System context
 
-- **Enterprise employees** use the control plane to administer organizations, agents, credentials, policies, approvals, and audit views.
+- **Enterprise employees** use the control plane to administer organizations, agents, credentials, policies, approvals, governed history, manual incidents, telemetry controls, and audit views.
 - **External AI agents** authenticate to the runtime gateway, submit proposed actions, poll decision status, and may report an external execution lifecycle. Agents execute any allowed action outside Bastion.
 - **Bastion control plane** owns human-facing administrative and review workflows.
 - **Bastion runtime plane** owns agent authentication, input validation, idempotency, policy evaluation orchestration, and decision/status APIs.
-- **PostgreSQL** stores tenant/configuration state, immutable policy versions, authorization/approval state, agent-reported execution state, idempotency records, and audit events.
+- **PostgreSQL** stores tenant/configuration state, immutable policy versions, authorization/approval state, agent-reported execution state, manual incidents, telemetry-control settings, idempotency records, and audit events.
 - **Identity provider (production TBD)** authenticates humans. Checkpoint 2A uses an explicitly development-only adapter over synthetic local users; Bastion maps verified identities to server sessions and organization memberships.
 - **Operational telemetry backend (TBD)** receives redacted logs, metrics, and traces; it is not an authorization source.
 
@@ -67,7 +67,7 @@ The dotted agent-to-tool path is outside Bastion's trust and execution scope. Fo
 
 ### Control plane (`apps/web`)
 
-Responsible for human authentication integration; organization/membership/environment/agent administration; key issuance/revocation UI; policy authoring/version activation; approval queues and atomic resolution; audit exploration; and server-side permissions. It never trusts hidden/disabled UI controls as authorization and never exposes stored raw key material.
+Responsible for human authentication integration; organization/membership/environment/agent administration; key issuance/revocation UI; policy authoring/version activation; approval queues and atomic resolution; governed history and observability; manual incidents; environment telemetry controls; audit exploration; and server-side permissions. It never trusts hidden/disabled UI controls as authorization and never exposes stored raw key material.
 
 ### Runtime plane (`apps/gateway`)
 
@@ -91,6 +91,11 @@ The planes share packages but not HTTP handlers or authorization assumptions. A 
 | `packages/observability`  | Pino config, redaction, metrics/tracing conventions                        | Record auth headers, secrets, or full action payloads             |
 | `packages/config`         | Typed startup configuration and secret references                          | Commit defaults that weaken production security                   |
 | `packages/ui`             | Shared accessible visual components                                        | Implement authorization decisions                                 |
+
+Phase 8 read services derive governed history and observability from existing lifecycle tables in
+repeatable-read transactions. They do not write a parallel history projection. Optional telemetry
+controls are enforced in runtime transactions for new records, while committed idempotent replays
+retain their original meaning.
 
 ## Authorization request lifecycle
 
@@ -122,6 +127,9 @@ The planes share packages but not HTTP handlers or authorization assumptions. A 
 12. An eligible agent may report one execution start and one terminal result through separately
     authenticated Phase 7 endpoints. The report is an agent assertion: Bastion does not execute or
     independently verify the external action and issues no execution token or permit.
+13. Authorized humans may inspect a derived governed lifecycle, bounded observability, and manual
+    incidents. These reads use one PostgreSQL timestamp per response and remain scoped to the
+    session's current organization.
 
 ## Expected data flows
 
@@ -150,7 +158,9 @@ Agent key → verifier/status checks → validated and bounded proposal → cano
 
 Phase 5 implements the durable initial decision. Phase 6 adds atomic approval creation and
 agent-qualified lifecycle polling. Phase 7 records the external agent's bounded start/result
-assertions while leaving execution outside Bastion.
+assertions while leaving execution outside Bastion. Phase 8 derives governed history and bounded
+analysis from those committed records, adds manual incident records, and applies prospective
+environment controls to new optional telemetry.
 
 ### Execution-reporting flow
 
@@ -186,6 +196,11 @@ No migrations are created in Phase 0. All tenant-owned tables include `organizat
 | `approval_resolutions`               | One outcome, resolver user/role snapshot, resolution time, approved-valid-until, optional note                                                | At most one per approval request; inserted only while unresolved and unexpired; never updated                                  |
 | `executions`                         | Agent-reported start bound to tenant, agent, decision, reporting credential, optional external reference, and approval provenance             | One per authorization decision; eligible allow or currently approved decision; no execution authority                          |
 | `execution_results`                  | One terminal agent assertion with outcome, optional canonical result code, bounded flat metadata, and reporting credential                    | At most one per execution; insert-only application path                                                                        |
+| `incidents`                          | Manual tenant investigation with bounded text, severity/status, optional environment, and optimistic version                                  | Current state only; organization/environment qualified; no automatic detection                                                 |
+| `incident_events`                    | Typed append-only-oriented creation, note, status, severity, and action-link events                                                           | No arbitrary event JSON; bounded note text; tenant-qualified incident/action references                                        |
+| `incident_action_links`              | Relationship between a manual incident and an existing governed authorization request                                                         | Maximum 100 per incident in the service; environment scope checked transactionally                                             |
+| `telemetry_data_controls`            | Prospective environment modes for optional approval context, execution references, and result metadata                                        | One versioned settings row per organization/environment; missing row means `allow_safe`                                        |
+| `telemetry_data_control_keys`        | Canonical allow/block keys for optional object metadata                                                                                       | Tenant/environment qualified; strict ASCII identifier; maximum counts enforced by validation                                   |
 | `audit_events`                       | Append-only-oriented schema-versioned event with org, event ID/type/time, actor/subject, correlation, safe metadata/digests                   | No update/delete application path; inserted transactionally with business state; integrity/archival hardening later            |
 | `agent_authorization_rate_limits`    | Credential-scoped fixed-window count and timestamps                                                                                           | Unique organization + credential; database-serialized initial abuse limit                                                      |
 | `agent_approval_status_rate_limits`  | Dedicated credential-scoped approval-poll count and timestamps                                                                                | Separate from authorization capacity; consumed only after successful current authentication                                    |

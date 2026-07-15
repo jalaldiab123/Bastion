@@ -25,6 +25,7 @@ import {
   type LockedAgentCredential,
 } from './agent-authentication.js';
 import { hasDatabaseErrorCode } from './domain.js';
+import { enforceTelemetryDataControls, TelemetryDataControlRejected } from './data-controls.js';
 import type { DatabaseRuntime } from './index.js';
 import {
   agentCredentials,
@@ -584,6 +585,33 @@ async function startAgentExecutionInternal(
       }
       const identity = locked.context;
       await touchCredential(transaction, identity, authenticatedAt);
+      const requestHash = executionStartRequestHash(request, identity);
+      const replay = await existingStartByIdempotency(transaction, identity, idempotencyKeyHash);
+      if (replay !== undefined) {
+        const lockedRate = await lockWriteRateLimit(transaction, identity, authenticatedAt);
+        const now = await readDatabaseTime(transaction);
+        await revalidateLockedExecutionIdentity(transaction, locked, now);
+        const rate = await finalizeWriteRateLimit(
+          transaction,
+          identity,
+          rateLimit,
+          lockedRate,
+          now,
+        );
+        const limited = rateLimitedResult(rate);
+        if (limited !== null) return limited;
+        return sameHash(replay.requestHash, requestHash)
+          ? ({ response: startResponse(replay, true), status: 'started' } as const)
+          : ({ status: 'conflict' } as const);
+      }
+      await enforceTelemetryDataControls(
+        transaction,
+        identity.organizationId,
+        identity.environmentId,
+        request.externalReference === undefined
+          ? {}
+          : { externalReference: request.externalReference },
+      );
       const lockedRate = await lockWriteRateLimit(transaction, identity, authenticatedAt);
       const finalizeBoundary = async () => {
         const now = await readDatabaseTime(transaction);
@@ -597,16 +625,6 @@ async function startAgentExecutionInternal(
         );
         return { now, rateLimited: rateLimitedResult(rate) } as const;
       };
-      const requestHash = executionStartRequestHash(request, identity);
-      const replay = await existingStartByIdempotency(transaction, identity, idempotencyKeyHash);
-      if (replay !== undefined) {
-        const final = await finalizeBoundary();
-        if (final.rateLimited !== null) return final.rateLimited;
-        return sameHash(replay.requestHash, requestHash)
-          ? ({ response: startResponse(replay, true), status: 'started' } as const)
-          : ({ status: 'conflict' } as const);
-      }
-
       const decisionQuery = await transaction.execute<{
         decidedAt: unknown;
         decisionEffect: 'allow' | 'approval_required' | 'deny';
@@ -723,6 +741,7 @@ async function startAgentExecutionInternal(
       return { response: startResponse(execution, false), status: 'started' } as const;
     });
   } catch (error) {
+    if (error instanceof TelemetryDataControlRejected) return { status: 'invalid_request' };
     if (error instanceof ExecutionAuthenticationRollback) return { status: 'unauthenticated' };
     if (error instanceof ExecutionIneligibleRollback) return { status: 'ineligible' };
     if (hasDatabaseErrorCode(error, '23505')) return { status: 'conflict' };
@@ -838,6 +857,31 @@ async function reportAgentExecutionResultInternal(
       }
       const identity = locked.context;
       await touchCredential(transaction, identity, authenticatedAt);
+      const requestHash = executionResultRequestHash(parsedExecutionId.data, request, identity);
+      const replay = await existingResultByIdempotency(transaction, identity, idempotencyKeyHash);
+      if (replay !== undefined) {
+        const lockedRate = await lockWriteRateLimit(transaction, identity, authenticatedAt);
+        const now = await readDatabaseTime(transaction);
+        await revalidateLockedExecutionIdentity(transaction, locked, now);
+        const rate = await finalizeWriteRateLimit(
+          transaction,
+          identity,
+          rateLimit,
+          lockedRate,
+          now,
+        );
+        const limited = rateLimitedResult(rate);
+        if (limited !== null) return limited;
+        return sameHash(replay.requestHash, requestHash)
+          ? ({ response: resultResponse(replay, true), status: 'recorded' } as const)
+          : ({ status: 'conflict' } as const);
+      }
+      await enforceTelemetryDataControls(
+        transaction,
+        identity.organizationId,
+        identity.environmentId,
+        request.resultMetadata === undefined ? {} : { resultMetadata: request.resultMetadata },
+      );
       const lockedRate = await lockWriteRateLimit(transaction, identity, authenticatedAt);
       const finalizeBoundary = async () => {
         const now = await readDatabaseTime(transaction);
@@ -851,15 +895,6 @@ async function reportAgentExecutionResultInternal(
         );
         return { now, rateLimited: rateLimitedResult(rate) } as const;
       };
-      const requestHash = executionResultRequestHash(parsedExecutionId.data, request, identity);
-      const replay = await existingResultByIdempotency(transaction, identity, idempotencyKeyHash);
-      if (replay !== undefined) {
-        const final = await finalizeBoundary();
-        if (final.rateLimited !== null) return final.rateLimited;
-        return sameHash(replay.requestHash, requestHash)
-          ? ({ response: resultResponse(replay, true), status: 'recorded' } as const)
-          : ({ status: 'conflict' } as const);
-      }
       const lockedExecution = await transaction.execute<{ id: string; startedAt: unknown }>(
         sql`select ${executions.id} as "id", ${executions.startedAt} as "startedAt" from ${executions} where ${executions.organizationId} = ${identity.organizationId} and ${executions.environmentId} = ${identity.environmentId} and ${executions.agentId} = ${identity.agentId} and ${executions.id} = ${parsedExecutionId.data} for update`,
       );
@@ -924,6 +959,7 @@ async function reportAgentExecutionResultInternal(
       return { response: resultResponse(stored, false), status: 'recorded' } as const;
     });
   } catch (error) {
+    if (error instanceof TelemetryDataControlRejected) return { status: 'invalid_request' };
     if (error instanceof ExecutionAuthenticationRollback) return { status: 'unauthenticated' };
     if (hasDatabaseErrorCode(error, '23505')) return { status: 'conflict' };
     throw error;

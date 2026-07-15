@@ -150,5 +150,9 @@ and public marketing websites without changing backend authority. Phase 7 adds o
 credential-authenticated execution start and one terminal agent-reported result per eligible
 decision, tenant-scoped human execution views, separate durable rate limits, and synthetic demo
 records. These records are agent assertions, not tool invocation or independently verified proof.
-The complete governed-agent timeline, analytics, exports/data controls, SDKs, native integrations,
-and production/pilot hardening remain later milestones.
+Phase 8 implements the bounded Milestone 8 investigation slice: a governed lifecycle derived from
+existing committed records, SQL-derived observability, manual versioned incidents, environment
+controls for new optional telemetry, and role-based sensitive-value omission. It does not add a
+parallel history projection, automatic alerts/incidents, retention/deletion/export enforcement, or
+independent execution verification. SDKs, native integrations, advanced analytics/automation, and
+production/pilot hardening remain later milestones.

@@ -20,6 +20,22 @@ const STATUS_TONES: Readonly<Record<string, StatusTone>> = {
   started: 'info',
   succeeded: 'success',
   failed: 'danger',
+  denied: 'danger',
+  allowed_not_started: 'success',
+  allow_start_window_expired: 'neutral',
+  awaiting_approval: 'pending',
+  approval_rejected: 'danger',
+  approval_expired: 'neutral',
+  approved_not_started: 'success',
+  approval_start_window_expired: 'neutral',
+  open: 'danger',
+  investigating: 'pending',
+  resolved: 'success',
+  low: 'info',
+  medium: 'pending',
+  high: 'danger',
+  critical: 'danger',
+  unavailable: 'neutral',
 };
 
 function humanizeStatus(value: string): string {
