@@ -27,6 +27,7 @@ import {
   loadAgentCredentialCandidate,
 } from './agent-authentication.js';
 import { createApprovalRequestForDecision, loadApprovalSummaryForDecision } from './approvals.js';
+import { enforceTelemetryDataControls, TelemetryDataControlRejected } from './data-controls.js';
 import type { DatabaseRuntime } from './index.js';
 import {
   agentAuthorizationRateLimits,
@@ -522,12 +523,59 @@ async function authorizeAgentActionInternal(
           ),
         ),
       );
+    const requestHash = authorizationRequestHash(request, identity);
+    const attributesHash = authorizationAttributesHash(request.attributes);
+    const [committedReplay] = await transaction
+      .select({ id: authorizationRequests.id, requestHash: authorizationRequests.requestHash })
+      .from(authorizationRequests)
+      .where(
+        and(
+          eq(authorizationRequests.organizationId, identity.organizationId),
+          eq(authorizationRequests.agentId, identity.agentId),
+          eq(authorizationRequests.idempotencyKeyHash, idempotencyKeyHash),
+        ),
+      )
+      .limit(1);
+    if (committedReplay !== undefined) {
+      const rate = await consumeRateLimit(transaction, identity, rateLimit);
+      if (!rate.allowed) {
+        return { retryAfterSeconds: rate.retryAfterSeconds, status: 'rate_limited' } as const;
+      }
+      if (!sameHash(committedReplay.requestHash, requestHash))
+        return { status: 'conflict' } as const;
+      const decision = await loadStoredDecision(
+        transaction,
+        identity.organizationId,
+        identity.agentId,
+        committedReplay.id,
+      );
+      const approval =
+        decision.effect === 'approval_required'
+          ? await loadApprovalSummaryForDecision(
+              transaction,
+              identity.organizationId,
+              identity.agentId,
+              decision.decisionId,
+            )
+          : undefined;
+      return { response: responseFromStored(decision, true, approval), status: 'decided' } as const;
+    }
+    try {
+      await enforceTelemetryDataControls(
+        transaction,
+        identity.organizationId,
+        identity.environmentId,
+        request.approvalContext === undefined ? {} : { approvalContext: request.approvalContext },
+      );
+    } catch (error) {
+      if (error instanceof TelemetryDataControlRejected)
+        return { status: 'invalid_request' } as const;
+      throw error;
+    }
     const rate = await consumeRateLimit(transaction, identity, rateLimit);
     if (!rate.allowed) {
       return { retryAfterSeconds: rate.retryAfterSeconds, status: 'rate_limited' } as const;
     }
-    const requestHash = authorizationRequestHash(request, identity);
-    const attributesHash = authorizationAttributesHash(request.attributes);
     const requestId = randomUUID();
     const inserted = await transaction
       .insert(authorizationRequests)

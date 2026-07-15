@@ -2,9 +2,10 @@
 
 This package contains PostgreSQL/Drizzle connectivity, migration infrastructure, and the Phase 2
 human identity, tenant administration, Phase 3 agent credentials, Phase 4 policy/version
-persistence, Phase 5 durable authorization, and the Phase 6 approval lifecycle. It does not contain
-execution authority, SDK behavior, or a complete agent-action audit timeline. Phase 7 adds bounded
-agent-reported execution lifecycle records without tool execution.
+persistence, Phase 5 durable authorization, the Phase 6 approval lifecycle, and Phase 7 execution
+reports. Phase 8 adds derived governed-history queries, bounded observability, manual incidents, and
+environment telemetry controls. It does not contain execution authority, SDK behavior, automatic
+incident detection, or a mutable agent-history projection.
 
 The `system_migration_probe` table exists solely to validate generated migrations in Phase 1. Once
 applied, its migration must not be edited; future changes require a new reviewed migration.
@@ -70,10 +71,18 @@ attributes, and request bodies are absent. The application revalidates eligibili
 identity under locks; the schema does not make an execution report independent proof of an external
 side effect.
 
+Migration `0008` adds manual `incidents`, typed `incident_events`, tenant-qualified
+`incident_action_links`, prospective `telemetry_data_controls`, and normalized
+`telemetry_data_control_keys`. It also adds the tenant-qualified authorization-request key needed
+by incident links and indexes for bounded history/observability filters. Foreign keys are
+restrictive; there are no cascades, lifecycle projections, alerts, exports, or retention jobs.
+History remains derived from existing lifecycle records in repeatable-read transactions.
+
 The development seed refuses non-loopback databases without an environment-variable bypass and
 requires development authentication to be enabled. It creates five synthetic identities and the
 Northstar Labs — Demo tenant with environments, memberships, agents, verifier-only credential
-metadata, policies, decisions, approval states, four execution lifecycle examples, and safe
-administrative events. It creates no raw agent credential and executes no action. Rerunning it updates deterministic synthetic display data
+metadata, policies, decisions, approval states, four execution lifecycle examples, a linked manual
+incident, two environment telemetry-control examples, and safe administrative events. It creates no
+raw agent credential and executes no action. Rerunning it updates deterministic synthetic display data
 but never reactivates a disabled user. Never run these commands against an unknown or production
 database. Local values are synthetic and live in the ignored `.env` copied from `.env.example`.

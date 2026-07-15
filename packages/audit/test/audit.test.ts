@@ -107,4 +107,32 @@ describe('administrative event metadata', () => {
       }),
     ).toThrow('Unexpected audit metadata key');
   });
+
+  it('keeps Phase 8 incident text and metadata key lists out of administrative events', () => {
+    expect(
+      createAdministrativeAuditMetadata('incident.status_changed', {
+        newStatus: 'resolved',
+        previousStatus: 'investigating',
+      }),
+    ).toEqual({ newStatus: 'resolved', previousStatus: 'investigating' });
+    expect(() =>
+      createAdministrativeAuditMetadata('incident.note_added', {
+        note: 'sensitive investigation detail',
+      }),
+    ).toThrow('Unexpected audit metadata key');
+    expect(() =>
+      createAdministrativeAuditMetadata('data_controls.updated', {
+        allowedKeys: 'customer_reference',
+      }),
+    ).toThrow('Unexpected audit metadata key');
+    expect(
+      createAdministrativeAuditMetadata('incident.action_linked', {
+        governedActionId: '20000000-0000-4000-8000-000000000001',
+        incidentEventId: '30000000-0000-4000-8000-000000000001',
+      }),
+    ).toEqual({
+      governedActionId: '20000000-0000-4000-8000-000000000001',
+      incidentEventId: '30000000-0000-4000-8000-000000000001',
+    });
+  });
 });

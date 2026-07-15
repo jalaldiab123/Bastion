@@ -1,5 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 
+import { hasPermission } from '@bastion/auth';
+
 import {
   DomainError,
   opaqueIdSchema,
@@ -36,6 +38,7 @@ export type ExecutionListItem = Readonly<{
   resultCode: string | null;
   startedAt: Date;
   status: ExecutionStatus;
+  sensitiveTelemetryRedacted: boolean;
   tool: string;
 }>;
 
@@ -66,7 +69,13 @@ export async function listExecutions(
   page: number,
 ): Promise<ExecutionPage> {
   return database.db.transaction(async (transaction) => {
-    await authorizeTenantRead(transaction, context, organizationId, 'executions:view');
+    const { actorRole } = await authorizeTenantRead(
+      transaction,
+      context,
+      organizationId,
+      'executions:view',
+    );
+    const mayViewSensitive = hasPermission(actorRole, 'sensitive_telemetry:view');
     const rows = await transaction
       .select({
         action: authorizationRequests.action,
@@ -74,7 +83,7 @@ export async function listExecutions(
         authorizationDecisionId: executions.authorizationDecisionId,
         executionId: executions.id,
         environmentName: environments.name,
-        externalReference: executions.externalReference,
+        ...(mayViewSensitive ? { externalReference: executions.externalReference } : {}),
         outcome: executionResults.outcome,
         reportedAt: executionResults.reportedAt,
         resultCode: executionResults.resultCode,
@@ -119,11 +128,12 @@ export async function listExecutions(
         authorizationDecisionId: row.authorizationDecisionId,
         executionId: row.executionId,
         environmentName: row.environmentName,
-        externalReference: row.externalReference,
+        externalReference: 'externalReference' in row ? row.externalReference : null,
         reportedAt: row.reportedAt,
         resultCode: row.resultCode,
         startedAt: row.startedAt,
         status: status(row.outcome),
+        sensitiveTelemetryRedacted: !mayViewSensitive,
         tool: row.tool,
       })),
       page,
@@ -140,7 +150,13 @@ export async function getExecution(
   const parsedExecutionId = opaqueIdSchema.safeParse(executionId);
   if (!parsedExecutionId.success) throw new DomainError('not_found');
   return database.db.transaction(async (transaction) => {
-    await authorizeTenantRead(transaction, context, organizationId, 'executions:view');
+    const { actorRole } = await authorizeTenantRead(
+      transaction,
+      context,
+      organizationId,
+      'executions:view',
+    );
+    const mayViewSensitive = hasPermission(actorRole, 'sensitive_telemetry:view');
     const [row] = await transaction
       .select({
         action: authorizationRequests.action,
@@ -152,7 +168,7 @@ export async function getExecution(
         environmentName: environments.name,
         evaluatedPolicyCount: authorizationDecisions.evaluatedPolicyCount,
         executionId: executions.id,
-        externalReference: executions.externalReference,
+        ...(mayViewSensitive ? { externalReference: executions.externalReference } : {}),
         matchedRuleCount: authorizationDecisions.matchedRuleCount,
         matchedRules: authorizationDecisions.matchedRules,
         outcome: executionResults.outcome,
@@ -161,7 +177,7 @@ export async function getExecution(
         reportedAt: executionResults.reportedAt,
         resourceType: authorizationRequests.resourceType,
         resultCode: executionResults.resultCode,
-        resultMetadata: executionResults.resultMetadata,
+        ...(mayViewSensitive ? { resultMetadata: executionResults.resultMetadata } : {}),
         startedAt: executions.startedAt,
         tool: authorizationRequests.tool,
       })
@@ -216,8 +232,9 @@ export async function getExecution(
     const evidence = validateAuthorizationEvidence(row);
     if (evidence === null) throw new DomainError('not_found');
     let metadata: ExecutionResultMetadata = {};
-    if (row.resultMetadata !== null) {
-      const validated = validateStoredExecutionMetadata(row.resultMetadata);
+    const storedMetadata = 'resultMetadata' in row ? row.resultMetadata : null;
+    if (storedMetadata !== null) {
+      const validated = validateStoredExecutionMetadata(storedMetadata);
       if (validated === null) throw new DomainError('not_found');
       metadata = validated;
     }
@@ -230,7 +247,7 @@ export async function getExecution(
       authorizationRequestId: row.authorizationRequestId,
       environmentName: row.environmentName,
       executionId: row.executionId,
-      externalReference: row.externalReference,
+      externalReference: 'externalReference' in row ? row.externalReference : null,
       matchedRules: evidence.matchedRules,
       reportedAt: row.reportedAt,
       resourceType: row.resourceType,
@@ -240,6 +257,7 @@ export async function getExecution(
         .map((key) => ({ key, value: metadata[key] ?? null })),
       startedAt: row.startedAt,
       status: status(row.outcome),
+      sensitiveTelemetryRedacted: !mayViewSensitive,
       tool: row.tool,
     };
   });
@@ -257,7 +275,13 @@ export async function listRecentExecutionsForAgent(
     throw new DomainError('not_found');
   }
   return database.db.transaction(async (transaction) => {
-    await authorizeTenantRead(transaction, context, organizationId, 'executions:view');
+    const { actorRole } = await authorizeTenantRead(
+      transaction,
+      context,
+      organizationId,
+      'executions:view',
+    );
+    const mayViewSensitive = hasPermission(actorRole, 'sensitive_telemetry:view');
     const rows = await transaction
       .select({
         action: authorizationRequests.action,
@@ -265,7 +289,7 @@ export async function listRecentExecutionsForAgent(
         authorizationDecisionId: executions.authorizationDecisionId,
         executionId: executions.id,
         environmentName: environments.name,
-        externalReference: executions.externalReference,
+        ...(mayViewSensitive ? { externalReference: executions.externalReference } : {}),
         outcome: executionResults.outcome,
         reportedAt: executionResults.reportedAt,
         resultCode: executionResults.resultCode,
@@ -312,11 +336,12 @@ export async function listRecentExecutionsForAgent(
       authorizationDecisionId: row.authorizationDecisionId,
       executionId: row.executionId,
       environmentName: row.environmentName,
-      externalReference: row.externalReference,
+      externalReference: 'externalReference' in row ? row.externalReference : null,
       reportedAt: row.reportedAt,
       resultCode: row.resultCode,
       startedAt: row.startedAt,
       status: status(row.outcome),
+      sensitiveTelemetryRedacted: !mayViewSensitive,
       tool: row.tool,
     }));
   });

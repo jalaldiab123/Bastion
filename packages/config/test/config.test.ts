@@ -31,6 +31,7 @@ describe('configuration parsing', () => {
       approvalValidityTtlSeconds: 900,
       demoModeEnabled: false,
       developmentAuthEnabled: true,
+      executionStartTtlSeconds: 900,
       environment: 'development',
       logLevel: 'info',
       origin: 'http://127.0.0.1:3000',

@@ -44,6 +44,13 @@ describe('control-plane permissions', () => {
       'executions:view',
       'approvals:view',
       'approvals:decide',
+      'history:view',
+      'observability:view',
+      'incidents:view',
+      'incidents:manage',
+      'data_controls:view',
+      'data_controls:manage',
+      'sensitive_telemetry:view',
     ],
     operator: [
       'organization:switch',
@@ -58,6 +65,10 @@ describe('control-plane permissions', () => {
       'executions:view',
       'approvals:view',
       'approvals:decide',
+      'history:view',
+      'observability:view',
+      'incidents:view',
+      'incidents:manage',
     ],
     viewer: [
       'organization:switch',
@@ -70,6 +81,9 @@ describe('control-plane permissions', () => {
       'authorization_decisions:view',
       'executions:view',
       'approvals:view',
+      'history:view',
+      'observability:view',
+      'incidents:view',
     ],
   } as const;
 

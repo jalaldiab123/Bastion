@@ -39,11 +39,21 @@ export const PHASE_4_EVENT_TYPES = [
   'policy.reactivated',
 ] as const;
 
+export const PHASE_8_EVENT_TYPES = [
+  'incident.created',
+  'incident.note_added',
+  'incident.status_changed',
+  'incident.severity_changed',
+  'incident.action_linked',
+  'data_controls.updated',
+] as const;
+
 export const ADMINISTRATIVE_EVENT_TYPES = [
   ...PHASE_2A_EVENT_TYPES,
   ...CHECKPOINT_2B_EVENT_TYPES,
   ...PHASE_3_EVENT_TYPES,
   ...PHASE_4_EVENT_TYPES,
+  ...PHASE_8_EVENT_TYPES,
 ] as const;
 export type AdministrativeAuditEventType = (typeof ADMINISTRATIVE_EVENT_TYPES)[number];
 export type Phase2AAuditEventType = (typeof PHASE_2A_EVENT_TYPES)[number];
@@ -94,6 +104,22 @@ const EVENT_METADATA_KEYS = Object.freeze({
   'policy.version_activated': ['previousVersionNumber', 'newVersionNumber'],
   'policy.archived': ['previousStatus'],
   'policy.reactivated': ['previousStatus'],
+  'incident.created': ['environmentScoped', 'severity'],
+  'incident.note_added': ['incidentEventId'],
+  'incident.status_changed': ['previousStatus', 'newStatus'],
+  'incident.severity_changed': ['previousSeverity', 'newSeverity'],
+  'incident.action_linked': ['governedActionId', 'incidentEventId'],
+  'data_controls.updated': [
+    'environmentId',
+    'version',
+    'externalReferenceMode',
+    'resultMetadataMode',
+    'approvalContextMode',
+    'resultAllowedCount',
+    'resultBlockedCount',
+    'approvalAllowedCount',
+    'approvalBlockedCount',
+  ],
 } satisfies Readonly<Record<AdministrativeAuditEventType, readonly string[]>>);
 
 export function createAdministrativeAuditMetadata(
@@ -137,6 +163,12 @@ export const ADMINISTRATIVE_EVENT_LABELS = Object.freeze({
   'policy.version_activated': 'Policy version activated',
   'policy.archived': 'Policy archived',
   'policy.reactivated': 'Policy reactivated',
+  'incident.created': 'Incident created',
+  'incident.note_added': 'Incident note added',
+  'incident.status_changed': 'Incident status changed',
+  'incident.severity_changed': 'Incident severity changed',
+  'incident.action_linked': 'Governed action linked to incident',
+  'data_controls.updated': 'Telemetry data controls updated',
 } satisfies Readonly<Record<AdministrativeAuditEventType, string>>);
 
 export function isAdministrativeEventType(value: string): value is AdministrativeAuditEventType {

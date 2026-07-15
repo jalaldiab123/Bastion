@@ -67,6 +67,17 @@ result code, timestamps, and replay state; it does not echo metadata.
 `started`, `succeeded`, or `failed`, optional result code, and lifecycle timestamps. It intentionally
 omits external references and result metadata.
 
+## Environment telemetry controls
+
+Phase 8 does not add a runtime endpoint, but it applies the active environment's prospective
+capture rules to new optional `approvalContext`, `externalReference`, and `resultMetadata` values.
+The service either accepts the complete optional object or returns a generic `400`; it never
+silently removes fields. Built-in secret-related keys are rejected in every mode.
+
+A committed same-key replay returns its original response after current authentication and rate
+checks without reinterpreting the payload under newer settings. A new idempotency key must satisfy
+the current committed settings. Settings never rewrite or delete older records.
+
 ## Errors
 
 - `400`: malformed headers, encoding, content type, body, or payload

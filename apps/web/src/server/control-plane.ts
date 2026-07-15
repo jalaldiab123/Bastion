@@ -13,26 +13,32 @@ type MutationInput = Readonly<{
   requestId: string;
 }>;
 
+type ControlPlaneRedirectPath =
+  | '/app'
+  | '/app/agents'
+  | '/app/approvals'
+  | '/app/data-controls'
+  | '/app/environments'
+  | '/app/incidents'
+  | `/app/incidents/${string}`
+  | '/app/members'
+  | '/app/policies';
+
+const SAFE_CONTROL_PLANE_PATH =
+  /^\/app(?:\/(?:agents|approvals|data-controls|environments|incidents(?:\/[0-9a-f-]{36})?|members|policies))?$/u;
+
+function safeControlPlanePath(path: ControlPlaneRedirectPath): ControlPlaneRedirectPath {
+  return SAFE_CONTROL_PLANE_PATH.test(path) ? path : '/app';
+}
+
 export async function controlPlaneMutation(
   request: NextRequest,
   options: Readonly<{
-    failurePath:
-      | '/app'
-      | '/app/agents'
-      | '/app/approvals'
-      | '/app/environments'
-      | '/app/members'
-      | '/app/policies';
+    failurePath: ControlPlaneRedirectPath;
     maxFormBytes?: number;
     operation: string;
     run: (input: MutationInput) => Promise<void>;
-    successPath:
-      | '/app'
-      | '/app/agents'
-      | '/app/approvals'
-      | '/app/environments'
-      | '/app/members'
-      | '/app/policies';
+    successPath: ControlPlaneRedirectPath;
   }>,
 ): Promise<NextResponse> {
   const runtime = getWebRuntime();
@@ -51,7 +57,7 @@ export async function controlPlaneMutation(
       requestId: id,
     });
     const response = NextResponse.redirect(
-      new URL(options.successPath, runtime.config.origin),
+      new URL(safeControlPlanePath(options.successPath), runtime.config.origin),
       303,
     );
     response.headers.set('x-request-id', id);
@@ -61,7 +67,7 @@ export async function controlPlaneMutation(
       { operation: options.operation, requestId: id, result: 'rejected' },
       'control-plane mutation rejected',
     );
-    const url = new URL(options.failurePath, runtime.config.origin);
+    const url = new URL(safeControlPlanePath(options.failurePath), runtime.config.origin);
     url.searchParams.set('error', safeErrorQuery(error));
     const response = NextResponse.redirect(url, 303);
     response.headers.set('x-request-id', id);

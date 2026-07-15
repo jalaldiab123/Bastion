@@ -1,8 +1,9 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This branch adds **Phase 7 agent-reported execution
-lifecycle records** to the completed Phase 6.5 product experience. It remains an unfinished development build, not a
+audit platform for enterprise AI agents. This branch adds **Phase 8 governed history,
+observability, manual incidents, and optional telemetry data controls** to the completed Phase 7
+lifecycle. It remains an unfinished development build, not a
 production-ready product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
@@ -12,11 +13,13 @@ protection, environment-bound agent registration, one-time agent credential issu
 authentication/revocation, a pure deterministic policy engine, versioned publishing,
 side-effect-free human simulation, durable runtime authorization requests and decisions,
 agent-scoped idempotency, PostgreSQL rate limits, safe decision evidence views, atomic approval
-requests, immutable human resolutions, agent-scoped status polling, and bounded agent-reported
-execution start/result records. The human
+requests, immutable human resolutions, agent-scoped status polling, bounded agent-reported
+execution start/result records, derived governed history, bounded analysis, manual incidents, and
+environment-scoped controls for new optional telemetry. The human
 identity adapter is for local development only and is rejected by production configuration. Bastion
-does not execute or independently verify actions, issue execution permits, provide enterprise identity, provide SDK
-behavior, or connect its synthetic invoice examples to a payment processor.
+does not execute or independently verify actions, issue execution permits, provide enterprise
+identity, provide SDK behavior, automate alerts/remediation, enforce retention/export, or connect
+its synthetic invoice examples to a payment processor.
 
 The monorepo now contains exactly two websites: the private customer control plane in `apps/web` and
 the public, static-content-only marketing site in `apps/marketing`. `apps/gateway` remains an API
@@ -82,8 +85,8 @@ does not receive private server configuration.
 `apps/web` is the private Bastion product for paying firms. It preserves server-side sessions,
 tenant scoping, centralized RBAC, CSRF/origin validation, bounded request handling, and safe errors.
 Its responsive application shell covers organization administration, agents and one-time
-credentials, policy lifecycle and simulation, authorization decisions, approvals, and
-administrative activity.
+credentials, policy lifecycle and simulation, authorization decisions, approvals, governed
+history, observability, manual incidents, optional telemetry controls, and administrative activity.
 
 `apps/marketing` is the public Bastion site for prospective customers, partners, investors, and
 candidates. Its routes are `/`, `/product`, `/security`, `/use-cases`, `/company`, and `/contact`.
@@ -101,7 +104,8 @@ introduced in Phase 6.5.
 **Northstar Labs — Demo** workspace. The workspace contains synthetic members, Production, Staging,
 and Sandbox environments, agents, policy lifecycle examples, allow/deny/approval-required
 decisions, pending/approved/rejected/expired approvals, started/succeeded/failed execution reports,
-and administrative activity. Counts shown by
+a linked synthetic incident, distinct environment telemetry-control examples, and administrative
+activity. Counts shown by
 the private overview are queried from this tenant-scoped PostgreSQL data; they are not hard-coded
 frontend metrics.
 
@@ -172,6 +176,20 @@ expiry, subject to current tenant, environment, agent, and credential state.
 to all active roles. They display only validated safe metadata. Execution status is reported by the
 agent: Bastion did not execute or independently verify the action, and the records are not execution
 permits or proof of an external side effect.
+
+`/app/history`, `/app/history/[authorizationRequestId]`, and
+`/app/agents/[agentId]/history` derive a tenant-scoped governed lifecycle from committed
+authorization, approval, execution, policy, incident, and directly related administrative records.
+`/app/observability` provides bounded SQL-derived counts, rates, medians, and ranked lists for a
+seven-day default and 90-day maximum range. These surfaces cover only activity routed or reported
+through Bastion and use PostgreSQL time for lifecycle correctness.
+
+`/app/incidents` provides manual, optimistic-versioned investigation records with append-only typed
+events and tenant-qualified governed-action links. It is not automatic detection or remediation.
+`/app/data-controls` lets owner, admin, and security-admin roles reject or allowlist new optional
+approval context, execution references, and result metadata by environment. Settings are
+prospective and never silently strip, rewrite, or delete historical records. Operator and viewer
+queries do not select optional sensitive telemetry.
 
 `/app/authorization-decisions` is a tenant-scoped, read-only view of safe decision metadata and
 bounded policy evidence. It never renders raw attributes, credential material, policy documents, or
@@ -253,6 +271,10 @@ Migration `0007` adds execution starts, one insert-only terminal result per exec
 durable execution write/status rate buckets. It binds each execution to its exact tenant, agent,
 authorization decision, reporting credential, and approved resolution when applicable. It adds no
 execution authority, historical backfill, or destructive cascade.
+Migration `0008` adds manual incidents, typed incident events, tenant-qualified governed-action
+links, environment telemetry-control settings/keys, and bounded history indexes. It adds no
+lifecycle projection, automatic alert, export/retention job, destructive cascade, or Phase 9
+schema.
 Inspect generated SQL before applying it and never edit an applied migration. Migration `0001` is
 additive and requires no backfill; rollback is a new reviewed migration after backing up any data,
 not an edit to migration history.
@@ -325,10 +347,12 @@ pnpm exec vitest run apps/gateway/test/execution-socket.integration.test.ts \
 - [Phase 6 human approvals](docs/PHASE_6_HUMAN_APPROVALS.md)
 - [Phase 6.5 two-website experience](docs/PHASE_6_5_TWO_WEBSITES.md)
 - [Phase 7 execution reporting](docs/PHASE_7_EXECUTION_REPORTING.md)
+- [Phase 8 history, observability, incidents, and data controls](docs/PHASE_8_HISTORY_OBSERVABILITY_INCIDENTS_DATA_CONTROLS.md)
 - [Runtime API](docs/API.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 7 records bounded agent assertions after an eligible decision. It does not execute tools,
-independently verify outcomes, issue permits, add SDK behavior, create a complete agent timeline, or
-begin Phase 8 as incidental follow-up work.
+Phase 8 derives a governed lifecycle and bounded analysis from committed records, adds manual
+incidents, and governs new optional telemetry. It does not execute tools, independently verify
+outcomes, issue permits, add SDK behavior, automate alerts/remediation, enforce retention/export, or
+begin Phase 9 as incidental follow-up work.

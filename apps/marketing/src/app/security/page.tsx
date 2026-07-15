@@ -33,6 +33,16 @@ const CONTROLS = [
     'Fail-closed operation',
     'Invalid identity, missing policy, malformed input, dependency failure, and conflicting state never produce an allow.',
   ],
+  [
+    'activity',
+    'Telemetry data controls',
+    'Environment-level rules can reject optional execution references, result metadata, and approval context or restrict object keys to a normalized allowlist.',
+  ],
+  [
+    'activity',
+    'Governed investigations',
+    'Tenant-scoped history and manual incidents join committed lifecycle records without creating a competing mutable history projection.',
+  ],
 ] as const;
 
 export default function SecurityPage() {

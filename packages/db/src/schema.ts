@@ -34,6 +34,12 @@ import {
   AGENT_STATUSES,
   POLICY_STATUSES,
   POLICY_VERSION_STATUSES,
+  INCIDENT_EVENT_TYPES,
+  INCIDENT_SEVERITIES,
+  INCIDENT_STATUSES,
+  TELEMETRY_CAPTURE_MODES,
+  TELEMETRY_KEY_DISPOSITIONS,
+  TELEMETRY_METADATA_CATEGORIES,
   type AuthorizationMatchedRule,
   type AuthorizationPolicySnapshotItem,
   type ApprovalContext,
@@ -60,6 +66,18 @@ export const approvalResolutionOutcomeEnum = pgEnum(
   APPROVAL_RESOLUTION_OUTCOMES,
 );
 export const executionOutcomeEnum = pgEnum('execution_outcome', EXECUTION_OUTCOMES);
+export const incidentStatusEnum = pgEnum('incident_status', INCIDENT_STATUSES);
+export const incidentSeverityEnum = pgEnum('incident_severity', INCIDENT_SEVERITIES);
+export const incidentEventTypeEnum = pgEnum('incident_event_type', INCIDENT_EVENT_TYPES);
+export const telemetryCaptureModeEnum = pgEnum('telemetry_capture_mode', TELEMETRY_CAPTURE_MODES);
+export const telemetryMetadataCategoryEnum = pgEnum(
+  'telemetry_metadata_category',
+  TELEMETRY_METADATA_CATEGORIES,
+);
+export const telemetryKeyDispositionEnum = pgEnum(
+  'telemetry_key_disposition',
+  TELEMETRY_KEY_DISPOSITIONS,
+);
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => 'bytea',
@@ -405,6 +423,7 @@ export const authorizationRequests = pgTable(
     tool: varchar('tool', { length: 64 }).notNull(),
   },
   (table) => [
+    unique('authorization_requests_org_id_unique').on(table.organizationId, table.id),
     unique('authorization_requests_org_scope_id_unique').on(
       table.organizationId,
       table.environmentId,
@@ -444,6 +463,19 @@ export const authorizationRequests = pgTable(
       table.organizationId,
       table.agentId,
       table.receivedAt,
+    ),
+    index('authorization_requests_org_environment_received_idx').on(
+      table.organizationId,
+      table.environmentId,
+      table.receivedAt,
+      table.id,
+    ),
+    index('authorization_requests_org_tool_action_received_idx').on(
+      table.organizationId,
+      table.tool,
+      table.action,
+      table.receivedAt,
+      table.id,
     ),
     check('authorization_requests_schema_version_check', sql`${table.schemaVersion} = 1`),
     check(
@@ -506,6 +538,16 @@ export const authorizationDecisions = pgTable(
       table.organizationId,
       table.decidedAt,
       table.id,
+    ),
+    index('authorization_decisions_org_effect_decided_idx').on(
+      table.organizationId,
+      table.effect,
+      table.decidedAt,
+      table.id,
+    ),
+    index('authorization_decisions_policy_snapshot_gin_idx').using(
+      'gin',
+      sql`${table.policySnapshot} jsonb_path_ops`,
     ),
     check(
       'authorization_decisions_snapshot_hash_length_check',
@@ -915,6 +957,200 @@ export const agentAuthorizationRateLimits = pgTable(
     check(
       'agent_authorization_rate_limits_request_count_check',
       sql`${table.requestCount} between 1 and 1000`,
+    ),
+  ],
+);
+
+export const incidents = pgTable(
+  'incidents',
+  {
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    environmentId: uuid('environment_id'),
+    id: uuid('id').primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    severity: incidentSeverityEnum('severity').notNull(),
+    status: incidentStatusEnum('status').notNull(),
+    summary: varchar('summary', { length: 4_000 }).notNull(),
+    title: varchar('title', { length: 160 }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    version: integer('version').notNull(),
+  },
+  (table) => [
+    unique('incidents_org_id_unique').on(table.organizationId, table.id),
+    foreignKey({
+      columns: [table.organizationId, table.environmentId],
+      foreignColumns: [environments.organizationId, environments.id],
+      name: 'incidents_environment_tenant_fk',
+    }).onDelete('restrict'),
+    index('incidents_org_status_updated_idx').on(
+      table.organizationId,
+      table.status,
+      table.updatedAt,
+      table.id,
+    ),
+    index('incidents_org_severity_updated_idx').on(
+      table.organizationId,
+      table.severity,
+      table.updatedAt,
+      table.id,
+    ),
+    check('incidents_version_check', sql`${table.version} > 0`),
+    check(
+      'incidents_resolution_state_check',
+      sql`(${table.status} = 'resolved' and ${table.resolvedAt} is not null) or (${table.status} <> 'resolved' and ${table.resolvedAt} is null)`,
+    ),
+    check(
+      'incidents_text_check',
+      sql`char_length(${table.title}) between 3 and 160 and char_length(${table.summary}) between 1 and 4000`,
+    ),
+  ],
+);
+
+export const incidentEvents = pgTable(
+  'incident_events',
+  {
+    actorUserId: uuid('actor_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    authorizationRequestId: uuid('authorization_request_id'),
+    eventType: incidentEventTypeEnum('event_type').notNull(),
+    id: uuid('id').primaryKey(),
+    incidentId: uuid('incident_id').notNull(),
+    newSeverity: incidentSeverityEnum('new_severity'),
+    newStatus: incidentStatusEnum('new_status'),
+    note: varchar('note', { length: 2_000 }),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    previousSeverity: incidentSeverityEnum('previous_severity'),
+    previousStatus: incidentStatusEnum('previous_status'),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId, table.incidentId],
+      foreignColumns: [incidents.organizationId, incidents.id],
+      name: 'incident_events_incident_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [table.organizationId, table.authorizationRequestId],
+      foreignColumns: [authorizationRequests.organizationId, authorizationRequests.id],
+      name: 'incident_events_action_tenant_fk',
+    }).onDelete('restrict'),
+    index('incident_events_org_incident_time_idx').on(
+      table.organizationId,
+      table.incidentId,
+      table.occurredAt,
+      table.id,
+    ),
+    check(
+      'incident_events_payload_check',
+      sql`(${table.eventType} = 'created' and ${table.note} is null and ${table.previousStatus} is null and ${table.newStatus} is null and ${table.previousSeverity} is null and ${table.newSeverity} is null and ${table.authorizationRequestId} is null) or (${table.eventType} = 'note_added' and ${table.note} is not null and ${table.previousStatus} is null and ${table.newStatus} is null and ${table.previousSeverity} is null and ${table.newSeverity} is null and ${table.authorizationRequestId} is null) or (${table.eventType} = 'status_changed' and ${table.note} is null and ${table.previousStatus} is not null and ${table.newStatus} is not null and ${table.previousStatus} <> ${table.newStatus} and ${table.previousSeverity} is null and ${table.newSeverity} is null and ${table.authorizationRequestId} is null) or (${table.eventType} = 'severity_changed' and ${table.note} is null and ${table.previousStatus} is null and ${table.newStatus} is null and ${table.previousSeverity} is not null and ${table.newSeverity} is not null and ${table.previousSeverity} <> ${table.newSeverity} and ${table.authorizationRequestId} is null) or (${table.eventType} = 'action_linked' and ${table.note} is null and ${table.previousStatus} is null and ${table.newStatus} is null and ${table.previousSeverity} is null and ${table.newSeverity} is null and ${table.authorizationRequestId} is not null)`,
+    ),
+    check(
+      'incident_events_note_check',
+      sql`${table.note} is null or char_length(${table.note}) between 1 and 2000`,
+    ),
+  ],
+);
+
+export const incidentActionLinks = pgTable(
+  'incident_action_links',
+  {
+    authorizationRequestId: uuid('authorization_request_id').notNull(),
+    incidentId: uuid('incident_id').notNull(),
+    linkedAt: timestamp('linked_at', { withTimezone: true }).notNull(),
+    linkedByUserId: uuid('linked_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.incidentId, table.authorizationRequestId] }),
+    foreignKey({
+      columns: [table.organizationId, table.incidentId],
+      foreignColumns: [incidents.organizationId, incidents.id],
+      name: 'incident_action_links_incident_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [table.organizationId, table.authorizationRequestId],
+      foreignColumns: [authorizationRequests.organizationId, authorizationRequests.id],
+      name: 'incident_action_links_action_tenant_fk',
+    }).onDelete('restrict'),
+    index('incident_action_links_org_action_time_idx').on(
+      table.organizationId,
+      table.authorizationRequestId,
+      table.linkedAt,
+    ),
+  ],
+);
+
+export const telemetryDataControls = pgTable(
+  'telemetry_data_controls',
+  {
+    approvalContextMode: telemetryCaptureModeEnum('approval_context_mode').notNull(),
+    environmentId: uuid('environment_id').notNull(),
+    externalReferenceMode: telemetryCaptureModeEnum('external_reference_mode').notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    resultMetadataMode: telemetryCaptureModeEnum('result_metadata_mode').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    updatedByUserId: uuid('updated_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    version: integer('version').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.environmentId] }),
+    foreignKey({
+      columns: [table.organizationId, table.environmentId],
+      foreignColumns: [environments.organizationId, environments.id],
+      name: 'telemetry_data_controls_environment_tenant_fk',
+    }).onDelete('restrict'),
+    check('telemetry_data_controls_version_check', sql`${table.version} > 0`),
+    check(
+      'telemetry_data_controls_external_reference_mode_check',
+      sql`${table.externalReferenceMode} in ('reject', 'allow_safe')`,
+    ),
+  ],
+);
+
+export const telemetryDataControlKeys = pgTable(
+  'telemetry_data_control_keys',
+  {
+    category: telemetryMetadataCategoryEnum('category').notNull(),
+    disposition: telemetryKeyDispositionEnum('disposition').notNull(),
+    environmentId: uuid('environment_id').notNull(),
+    normalizedKey: varchar('normalized_key', { length: 64 }).notNull(),
+    organizationId: uuid('organization_id').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.organizationId,
+        table.environmentId,
+        table.category,
+        table.disposition,
+        table.normalizedKey,
+      ],
+    }),
+    foreignKey({
+      columns: [table.organizationId, table.environmentId],
+      foreignColumns: [telemetryDataControls.organizationId, telemetryDataControls.environmentId],
+      name: 'telemetry_data_control_keys_settings_fk',
+    }).onDelete('restrict'),
+    check(
+      'telemetry_data_control_keys_normalized_check',
+      sql`${table.normalizedKey} ~ '^[a-z][a-z0-9_]{0,63}$'`,
     ),
   ],
 );

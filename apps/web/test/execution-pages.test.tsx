@@ -32,7 +32,7 @@ function session(role: Role) {
   };
 }
 
-function detail() {
+function detail(sensitiveTelemetryRedacted = false) {
   return {
     action: 'create',
     agentDisplayName: 'Synthetic agent',
@@ -62,6 +62,7 @@ function detail() {
     resourceType: 'invoice',
     resultCode: 'PAYMENT_RECORDED',
     resultMetadata: [{ key: 'receipt', value: '<img src=x onerror=metadata-sentinel>' }],
+    sensitiveTelemetryRedacted,
     startedAt: new Date('2026-07-15T10:00:00.000Z'),
     status: 'succeeded' as const,
     tool: 'invoice_payment',
@@ -80,16 +81,24 @@ describe('execution pages', () => {
     'renders safe execution evidence for active %s users',
     async (role) => {
       currentPageSession.mockResolvedValue(session(role));
+      const restricted = role === 'operator' || role === 'viewer';
+      getExecution.mockResolvedValue(detail(restricted));
       const { default: ExecutionPage } =
         await import('../src/app/app/executions/[executionId]/page');
       const html = renderToStaticMarkup(
         await ExecutionPage({ params: Promise.resolve({ executionId }) }),
       );
       expect(html).toContain('Execution status is reported by the agent');
-      expect(html).toContain('&lt;script&gt;external-reference-sentinel&lt;/script&gt;');
-      expect(html).not.toContain('<script>external-reference-sentinel</script>');
-      expect(html).toContain('&lt;img src=x onerror=metadata-sentinel&gt;');
-      expect(html).not.toContain('<img src=x onerror=metadata-sentinel>');
+      if (restricted) {
+        expect(html).toContain('Optional telemetry is redacted for this role');
+        expect(html).not.toContain('external-reference-sentinel');
+        expect(html).not.toContain('metadata-sentinel');
+      } else {
+        expect(html).toContain('&lt;script&gt;external-reference-sentinel&lt;/script&gt;');
+        expect(html).not.toContain('<script>external-reference-sentinel</script>');
+        expect(html).toContain('&lt;img src=x onerror=metadata-sentinel&gt;');
+        expect(html).not.toContain('<img src=x onerror=metadata-sentinel>');
+      }
       expect(html).not.toMatch(/[a-f0-9]{64}/u);
       for (const sentinel of [
         'credential-sentinel',

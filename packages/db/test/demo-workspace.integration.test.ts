@@ -15,11 +15,14 @@ import {
   environments,
   executionResults,
   executions,
+  incidentActionLinks,
+  incidents,
   organizationMemberships,
   organizations,
   policies,
   seedDevelopmentDemoWorkspace,
   seedDevelopmentUsers,
+  telemetryDataControls,
   type DatabaseRuntime,
 } from '../src/index.js';
 
@@ -88,6 +91,22 @@ describe.sequential('development demo workspace seed', () => {
     expect(new Set(resultRows.map((result) => result.outcome))).toEqual(
       new Set(['succeeded', 'failed']),
     );
+
+    const incidentRows = await database.db
+      .select({ status: incidents.status })
+      .from(incidents)
+      .where(eq(incidents.organizationId, DEVELOPMENT_DEMO_ORGANIZATION_ID));
+    expect(incidentRows).toEqual([{ status: 'investigating' }]);
+    const actionLinks = await database.db
+      .select({ authorizationRequestId: incidentActionLinks.authorizationRequestId })
+      .from(incidentActionLinks)
+      .where(eq(incidentActionLinks.organizationId, DEVELOPMENT_DEMO_ORGANIZATION_ID));
+    expect(actionLinks).toHaveLength(1);
+    const controlRows = await database.db
+      .select({ environmentId: telemetryDataControls.environmentId })
+      .from(telemetryDataControls)
+      .where(eq(telemetryDataControls.organizationId, DEVELOPMENT_DEMO_ORGANIZATION_ID));
+    expect(controlRows).toHaveLength(2);
 
     const approvals = await database.db
       .select({ id: approvalRequests.id })

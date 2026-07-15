@@ -56,6 +56,15 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
         ...(hasPermission(session.role, 'executions:view')
           ? [{ href: '/app/executions', icon: 'executions' as const, label: 'Executions' }]
           : []),
+        ...(hasPermission(session.role, 'history:view')
+          ? [{ href: '/app/history', icon: 'layers' as const, label: 'History' }]
+          : []),
+        ...(hasPermission(session.role, 'observability:view')
+          ? [{ href: '/app/observability', icon: 'activity' as const, label: 'Observability' }]
+          : []),
+        ...(hasPermission(session.role, 'incidents:view')
+          ? [{ href: '/app/incidents', icon: 'shield' as const, label: 'Incidents' }]
+          : []),
       ],
     },
     {
@@ -74,6 +83,9 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
             ]
           : []),
         { href: '/app/environments', icon: 'environments', label: 'Environments' },
+        ...(hasPermission(session.role, 'data_controls:view')
+          ? [{ href: '/app/data-controls', icon: 'lock' as const, label: 'Data controls' }]
+          : []),
       ],
     },
     {
