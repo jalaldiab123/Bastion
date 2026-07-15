@@ -26,6 +26,8 @@ const sensitiveNames = [
   'simulationAttributes',
   'attributes',
   'document',
+  'externalReference',
+  'resultMetadata',
 ];
 
 export const REDACTION_PATHS = Object.freeze([

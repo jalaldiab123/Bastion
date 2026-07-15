@@ -35,6 +35,8 @@ import {
   authorizationDecisions,
   authorizationRequests,
   environments,
+  executionResults,
+  executions,
   organizationMemberships,
   organizations,
   policies,
@@ -209,6 +211,24 @@ const DEMO_DECISIONS: readonly DemoDecision[] = [
     requestId: '65000000-0000-4000-8000-000000000006',
     ruleKey: 'review-payment',
   },
+  {
+    action: 'allow-payment',
+    decisionId: '66000000-0000-4000-8000-000000000007',
+    effect: 'allow',
+    minutesAgo: 6,
+    reasonCode: 'PAYMENT_ALLOWED',
+    requestId: '65000000-0000-4000-8000-000000000007',
+    ruleKey: 'allow-small-payment',
+  },
+  {
+    action: 'allow-payment',
+    decisionId: '66000000-0000-4000-8000-000000000008',
+    effect: 'allow',
+    minutesAgo: 5,
+    reasonCode: 'PAYMENT_ALLOWED',
+    requestId: '65000000-0000-4000-8000-000000000008',
+    ruleKey: 'allow-small-payment',
+  },
 ];
 
 function minutesBefore(now: Date, minutes: number): Date {
@@ -224,6 +244,7 @@ export type DevelopmentDemoSeedResult = Readonly<{
   approvals: number;
   decisions: number;
   environments: number;
+  executions: number;
   memberships: number;
   organizationId: string;
   policies: number;
@@ -643,6 +664,116 @@ export async function seedDevelopmentDemoWorkspace(
       }
     }
 
+    const executionRows = [
+      {
+        approvalOutcome: null,
+        approvalRequestId: null,
+        approvalResolutionId: null,
+        authorizationDecisionId: '66000000-0000-4000-8000-000000000001',
+        authorizationRequestId: '65000000-0000-4000-8000-000000000001',
+        decisionEffect: 'allow' as const,
+        externalReference: 'INV-DEMO-1001',
+        id: '6a000000-0000-4000-8000-000000000001',
+        minutesAgo: 7,
+        outcome: 'succeeded' as const,
+        resultCode: 'PAYMENT_SIMULATED',
+      },
+      {
+        approvalOutcome: null,
+        approvalRequestId: null,
+        approvalResolutionId: null,
+        authorizationDecisionId: '66000000-0000-4000-8000-000000000007',
+        authorizationRequestId: '65000000-0000-4000-8000-000000000007',
+        decisionEffect: 'allow' as const,
+        externalReference: 'INV-DEMO-1007',
+        id: '6a000000-0000-4000-8000-000000000002',
+        minutesAgo: 5,
+        outcome: null,
+        resultCode: null,
+      },
+      {
+        approvalOutcome: null,
+        approvalRequestId: null,
+        approvalResolutionId: null,
+        authorizationDecisionId: '66000000-0000-4000-8000-000000000008',
+        authorizationRequestId: '65000000-0000-4000-8000-000000000008',
+        decisionEffect: 'allow' as const,
+        externalReference: 'INV-DEMO-1008',
+        id: '6a000000-0000-4000-8000-000000000003',
+        minutesAgo: 4,
+        outcome: 'failed' as const,
+        resultCode: 'SIMULATED_TOOL_FAILURE',
+      },
+      {
+        approvalOutcome: 'approved' as const,
+        approvalRequestId: '67000000-0000-4000-8000-000000000002',
+        approvalResolutionId: '68000000-0000-4000-8000-000000000001',
+        authorizationDecisionId: '66000000-0000-4000-8000-000000000004',
+        authorizationRequestId: '65000000-0000-4000-8000-000000000004',
+        decisionEffect: 'approval_required' as const,
+        externalReference: 'INV-DEMO-1004',
+        id: '6a000000-0000-4000-8000-000000000004',
+        minutesAgo: 64,
+        outcome: 'succeeded' as const,
+        resultCode: 'APPROVED_PAYMENT_SIMULATED',
+      },
+    ] as const;
+    for (const execution of executionRows) {
+      const startedAt = minutesBefore(now, execution.minutesAgo);
+      await transaction
+        .insert(executions)
+        .values({
+          agentId: DEMO_AGENTS.invoice,
+          approvalOutcome: execution.approvalOutcome,
+          approvalRequestId: execution.approvalRequestId,
+          approvalResolutionId: execution.approvalResolutionId,
+          authorizationDecisionId: execution.authorizationDecisionId,
+          authorizationRequestId: execution.authorizationRequestId,
+          decisionEffect: execution.decisionEffect,
+          environmentId: DEMO_ENVIRONMENTS.production,
+          externalReference: execution.externalReference,
+          id: execution.id,
+          idempotencyKeyHash: digest(`execution-idempotency:${execution.id}`),
+          organizationId: DEVELOPMENT_DEMO_ORGANIZATION_ID,
+          reportingCredentialId: DEMO_CREDENTIAL_ID,
+          requestHash: digest(`execution-request:${execution.id}`),
+          schemaVersion: 1,
+          startedAt,
+        })
+        .onConflictDoUpdate({
+          set: { externalReference: execution.externalReference, startedAt },
+          target: executions.id,
+        });
+      if (execution.outcome !== null) {
+        await transaction
+          .insert(executionResults)
+          .values({
+            agentId: DEMO_AGENTS.invoice,
+            environmentId: DEMO_ENVIRONMENTS.production,
+            executionId: execution.id,
+            id: execution.id.replace('6a', '6b'),
+            idempotencyKeyHash: digest(`execution-result-idempotency:${execution.id}`),
+            organizationId: DEVELOPMENT_DEMO_ORGANIZATION_ID,
+            outcome: execution.outcome,
+            reportedAt: new Date(startedAt.getTime() + 60_000),
+            reportingCredentialId: DEMO_CREDENTIAL_ID,
+            requestHash: digest(`execution-result-request:${execution.id}`),
+            resultCode: execution.resultCode,
+            resultMetadata: { simulated: true },
+            schemaVersion: 1,
+          })
+          .onConflictDoUpdate({
+            set: {
+              outcome: execution.outcome,
+              reportedAt: new Date(startedAt.getTime() + 60_000),
+              resultCode: execution.resultCode,
+              resultMetadata: { simulated: true },
+            },
+            target: executionResults.id,
+          });
+      }
+    }
+
     const eventRows: readonly Readonly<{
       eventType: AdministrativeAuditEventType;
       id: string;
@@ -743,6 +874,7 @@ export async function seedDevelopmentDemoWorkspace(
     approvals: 4,
     decisions: DEMO_DECISIONS.length,
     environments: 3,
+    executions: 4,
     memberships: DEVELOPMENT_USERS.length,
     organizationId: DEVELOPMENT_DEMO_ORGANIZATION_ID,
     policies: 3,

@@ -71,6 +71,24 @@ export {
   type AuthorizationRateLimitConfig,
 } from './authorization.js';
 export * from './authorization-read.js';
+export * from './execution-read.js';
+export {
+  executionResultRequestHash,
+  executionStartRequestHash,
+  getAgentExecutionStatus,
+  MAX_EXECUTION_RESULT_BODY_BYTES,
+  MAX_EXECUTION_START_BODY_BYTES,
+  parseExecutionResultBody,
+  parseExecutionStartBody,
+  reportAgentExecutionResult,
+  startAgentExecution,
+  validateStoredExecutionMetadata,
+  type ExecutionRateLimitConfig,
+  type ExecutionResultOperationResult,
+  type ExecutionStartConfig,
+  type ExecutionStartOperationResult,
+  type ExecutionStatusOperationResult,
+} from './executions.js';
 export * from './schema.js';
 export * from './seed-development.js';
 export * from './seed-demo.js';

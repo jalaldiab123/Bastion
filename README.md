@@ -1,8 +1,8 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This branch adds the **Phase 6.5 two-website product
-experience** to the completed Phase 6 foundation. It remains an unfinished development build, not a
+audit platform for enterprise AI agents. This branch adds **Phase 7 agent-reported execution
+lifecycle records** to the completed Phase 6.5 product experience. It remains an unfinished development build, not a
 production-ready product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
@@ -12,9 +12,10 @@ protection, environment-bound agent registration, one-time agent credential issu
 authentication/revocation, a pure deterministic policy engine, versioned publishing,
 side-effect-free human simulation, durable runtime authorization requests and decisions,
 agent-scoped idempotency, PostgreSQL rate limits, safe decision evidence views, atomic approval
-requests, immutable human resolutions, and agent-scoped status polling. The human
+requests, immutable human resolutions, agent-scoped status polling, and bounded agent-reported
+execution start/result records. The human
 identity adapter is for local development only and is rejected by production configuration. Bastion
-does not execute actions, issue execution permits, provide enterprise identity, provide SDK
+does not execute or independently verify actions, issue execution permits, provide enterprise identity, provide SDK
 behavior, or connect its synthetic invoice examples to a payment processor.
 
 The monorepo now contains exactly two websites: the private customer control plane in `apps/web` and
@@ -99,7 +100,8 @@ introduced in Phase 6.5.
 `pnpm db:seed:development` idempotently creates the five existing synthetic identities and the
 **Northstar Labs — Demo** workspace. The workspace contains synthetic members, Production, Staging,
 and Sandbox environments, agents, policy lifecycle examples, allow/deny/approval-required
-decisions, pending/approved/rejected/expired approvals, and administrative activity. Counts shown by
+decisions, pending/approved/rejected/expired approvals, started/succeeded/failed execution reports,
+and administrative activity. Counts shown by
 the private overview are queried from this tenant-scoped PostgreSQL data; they are not hard-coded
 frontend metrics.
 
@@ -158,6 +160,19 @@ PostgreSQL polling bucket and returns `pending`, `approved`, `rejected`, or `exp
 informational workflow state only: no response is an execution token, permit, bearer grant, or tool
 invocation authority.
 
+After an eligible decision, an agent may report an external lifecycle with
+`POST http://127.0.0.1:3001/v1/executions`, report its one terminal result at
+`POST /v1/executions/:executionId/result`, and retrieve safe state with
+`GET /v1/executions/:executionId`. Start and result require independent idempotency keys. An allow
+must start within the configured window; an approval-required decision must have a currently valid
+approved resolution. Deny can never start. A committed start remains reportable after approval
+expiry, subject to current tenant, environment, agent, and credential state.
+
+`/app/executions` and `/app/executions/[executionId]` are tenant-scoped operational views available
+to all active roles. They display only validated safe metadata. Execution status is reported by the
+agent: Bastion did not execute or independently verify the action, and the records are not execution
+permits or proof of an external side effect.
+
 `/app/authorization-decisions` is a tenant-scoped, read-only view of safe decision metadata and
 bounded policy evidence. It never renders raw attributes, credential material, policy documents, or
 arbitrary JSON.
@@ -184,6 +199,11 @@ production capacity.
 `APPROVAL_PENDING_TTL_SECONDS`, `APPROVAL_VALIDITY_TTL_SECONDS`,
 `APPROVAL_STATUS_RATE_LIMIT_REQUESTS`, and `APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS` configure the
 bounded pending lifetime, approved-state lifetime, and the dedicated credential polling bucket.
+
+`EXECUTION_START_TTL_SECONDS` configures the allow-to-start window. Execution starts/results use
+`EXECUTION_WRITE_RATE_LIMIT_REQUESTS` and `EXECUTION_WRITE_RATE_LIMIT_WINDOW_SECONDS`; execution
+status uses the separate `EXECUTION_STATUS_RATE_LIMIT_REQUESTS` and
+`EXECUTION_STATUS_RATE_LIMIT_WINDOW_SECONDS` bucket.
 
 ## Commands
 
@@ -229,6 +249,10 @@ Migration `0006` adds approval requests, immutable resolutions, and a separate a
 rate-limit table. It adds no historical backfill: Phase 5 approval-required decisions remain legacy
 records without workflows. It also adds a tenant-qualified decision reference proving an approval
 request can reference only an `approval_required` decision. Foreign keys are restrictive.
+Migration `0007` adds execution starts, one insert-only terminal result per execution, and separate
+durable execution write/status rate buckets. It binds each execution to its exact tenant, agent,
+authorization decision, reporting credential, and approved resolution when applicable. It adds no
+execution authority, historical backfill, or destructive cascade.
 Inspect generated SQL before applying it and never edit an applied migration. Migration `0001` is
 additive and requires no backfill; rollback is a new reviewed migration after backing up any data,
 not an edit to migration history.
@@ -269,6 +293,13 @@ pnpm exec vitest run apps/gateway/test/authorization-socket.integration.test.ts 
 
 It binds only an ephemeral loopback port and uses synthetic, non-retained request data.
 
+The Phase 7 execution socket boundary is:
+
+```bash
+pnpm exec vitest run apps/gateway/test/execution-socket.integration.test.ts \
+  --config vitest.integration.config.ts
+```
+
 ## Troubleshooting
 
 - **Node/pnpm mismatch:** activate Node from `.nvmrc`, then run `corepack enable pnpm` and
@@ -293,10 +324,11 @@ It binds only an ephemeral loopback port and uses synthetic, non-retained reques
 - [Phase 5 authorization gateway](docs/PHASE_5_AUTHORIZATION_GATEWAY.md)
 - [Phase 6 human approvals](docs/PHASE_6_HUMAN_APPROVALS.md)
 - [Phase 6.5 two-website experience](docs/PHASE_6_5_TWO_WEBSITES.md)
+- [Phase 7 execution reporting](docs/PHASE_7_EXECUTION_REPORTING.md)
+- [Runtime API](docs/API.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 6.5 changes presentation and public product communication only. Phase 6 still ends at durable
-human workflow state and scoped lifecycle polling. Do not implement execution authority, execution
-reporting, tool invocation, agent action timelines, SDK behavior, or the demo agent as incidental
-follow-up work.
+Phase 7 records bounded agent assertions after an eligible decision. It does not execute tools,
+independently verify outcomes, issue permits, add SDK behavior, create a complete agent timeline, or
+begin Phase 8 as incidental follow-up work.

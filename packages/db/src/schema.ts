@@ -26,6 +26,7 @@ import {
   APPROVAL_RESOLUTION_OUTCOMES,
   ENVIRONMENT_STATUSES,
   ENVIRONMENT_TYPES,
+  EXECUTION_OUTCOMES,
   MEMBERSHIP_ROLES,
   MEMBERSHIP_STATUSES,
   ORGANIZATION_STATUSES,
@@ -36,6 +37,7 @@ import {
   type AuthorizationMatchedRule,
   type AuthorizationPolicySnapshotItem,
   type ApprovalContext,
+  type ExecutionResultMetadata,
 } from '@bastion/shared';
 
 export const userStatusEnum = pgEnum('user_status', USER_STATUSES);
@@ -57,6 +59,7 @@ export const approvalResolutionOutcomeEnum = pgEnum(
   'approval_resolution_outcome',
   APPROVAL_RESOLUTION_OUTCOMES,
 );
+export const executionOutcomeEnum = pgEnum('execution_outcome', EXECUTION_OUTCOMES);
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => 'bytea',
@@ -547,6 +550,14 @@ export const approvalRequests = pgTable(
   (table) => [
     unique('approval_requests_decision_unique').on(table.authorizationDecisionId),
     unique('approval_requests_org_id_unique').on(table.organizationId, table.id),
+    unique('approval_requests_execution_reference_unique').on(
+      table.organizationId,
+      table.environmentId,
+      table.agentId,
+      table.authorizationRequestId,
+      table.authorizationDecisionId,
+      table.id,
+    ),
     foreignKey({
       columns: [
         table.organizationId,
@@ -604,6 +615,12 @@ export const approvalResolutions = pgTable(
   },
   (table) => [
     unique('approval_resolutions_request_unique').on(table.approvalRequestId),
+    unique('approval_resolutions_execution_reference_unique').on(
+      table.organizationId,
+      table.approvalRequestId,
+      table.id,
+      table.outcome,
+    ),
     foreignKey({
       columns: [table.organizationId, table.approvalRequestId],
       foreignColumns: [approvalRequests.organizationId, approvalRequests.id],
@@ -620,6 +637,226 @@ export const approvalResolutions = pgTable(
       sql`(${table.outcome} = 'approved' and ${table.approvedValidUntil} is not null and ${table.approvedValidUntil} > ${table.resolvedAt}) or (${table.outcome} = 'rejected' and ${table.approvedValidUntil} is null)`,
     ),
   ],
+);
+
+export const executions = pgTable(
+  'executions',
+  {
+    agentId: uuid('agent_id').notNull(),
+    approvalOutcome: approvalResolutionOutcomeEnum('approval_outcome'),
+    approvalRequestId: uuid('approval_request_id'),
+    approvalResolutionId: uuid('approval_resolution_id'),
+    authorizationDecisionId: uuid('authorization_decision_id').notNull(),
+    authorizationRequestId: uuid('authorization_request_id').notNull(),
+    decisionEffect: authorizationDecisionEffectEnum('decision_effect').notNull(),
+    environmentId: uuid('environment_id').notNull(),
+    externalReference: varchar('external_reference', { length: 128 }),
+    id: uuid('id').primaryKey(),
+    idempotencyKeyHash: bytea('idempotency_key_hash').notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    reportingCredentialId: uuid('reporting_credential_id').notNull(),
+    requestHash: bytea('request_hash').notNull(),
+    schemaVersion: smallint('schema_version').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    unique('executions_decision_unique').on(table.authorizationDecisionId),
+    unique('executions_org_scope_id_unique').on(
+      table.organizationId,
+      table.environmentId,
+      table.agentId,
+      table.id,
+    ),
+    unique('executions_org_agent_idempotency_unique').on(
+      table.organizationId,
+      table.agentId,
+      table.idempotencyKeyHash,
+    ),
+    foreignKey({
+      columns: [
+        table.organizationId,
+        table.environmentId,
+        table.agentId,
+        table.authorizationRequestId,
+        table.authorizationDecisionId,
+        table.decisionEffect,
+      ],
+      foreignColumns: [
+        authorizationDecisions.organizationId,
+        authorizationDecisions.environmentId,
+        authorizationDecisions.agentId,
+        authorizationDecisions.requestId,
+        authorizationDecisions.id,
+        authorizationDecisions.effect,
+      ],
+      name: 'executions_decision_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [table.organizationId, table.agentId, table.reportingCredentialId],
+      foreignColumns: [
+        agentCredentials.organizationId,
+        agentCredentials.agentId,
+        agentCredentials.id,
+      ],
+      name: 'executions_reporting_credential_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [
+        table.organizationId,
+        table.environmentId,
+        table.agentId,
+        table.authorizationRequestId,
+        table.authorizationDecisionId,
+        table.approvalRequestId,
+      ],
+      foreignColumns: [
+        approvalRequests.organizationId,
+        approvalRequests.environmentId,
+        approvalRequests.agentId,
+        approvalRequests.authorizationRequestId,
+        approvalRequests.authorizationDecisionId,
+        approvalRequests.id,
+      ],
+      name: 'executions_approval_request_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [
+        table.organizationId,
+        table.approvalRequestId,
+        table.approvalResolutionId,
+        table.approvalOutcome,
+      ],
+      foreignColumns: [
+        approvalResolutions.organizationId,
+        approvalResolutions.approvalRequestId,
+        approvalResolutions.id,
+        approvalResolutions.outcome,
+      ],
+      name: 'executions_approval_resolution_tenant_fk',
+    }).onDelete('restrict'),
+    index('executions_org_started_idx').on(table.organizationId, table.startedAt, table.id),
+    index('executions_agent_started_idx').on(table.organizationId, table.agentId, table.startedAt),
+    check('executions_schema_version_check', sql`${table.schemaVersion} = 1`),
+    check(
+      'executions_hash_lengths_check',
+      sql`octet_length(${table.idempotencyKeyHash}) = 32 and octet_length(${table.requestHash}) = 32`,
+    ),
+    check(
+      'executions_effect_approval_check',
+      sql`(${table.decisionEffect} = 'allow' and ${table.approvalRequestId} is null and ${table.approvalResolutionId} is null and ${table.approvalOutcome} is null) or (${table.decisionEffect} = 'approval_required' and ${table.approvalRequestId} is not null and ${table.approvalResolutionId} is not null and ${table.approvalOutcome} = 'approved')`,
+    ),
+    check(
+      'executions_external_reference_check',
+      sql`${table.externalReference} is null or (char_length(${table.externalReference}) between 1 and 128 and ${table.externalReference} = btrim(${table.externalReference}) and ${table.externalReference} !~ '[[:cntrl:]]')`,
+    ),
+  ],
+);
+
+export const executionResults = pgTable(
+  'execution_results',
+  {
+    agentId: uuid('agent_id').notNull(),
+    executionId: uuid('execution_id').notNull(),
+    id: uuid('id').primaryKey(),
+    idempotencyKeyHash: bytea('idempotency_key_hash').notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    outcome: executionOutcomeEnum('outcome').notNull(),
+    reportedAt: timestamp('reported_at', { withTimezone: true }).notNull(),
+    reportingCredentialId: uuid('reporting_credential_id').notNull(),
+    requestHash: bytea('request_hash').notNull(),
+    resultCode: varchar('result_code', { length: 64 }),
+    resultMetadata: jsonb('result_metadata').$type<ExecutionResultMetadata>(),
+    schemaVersion: smallint('schema_version').notNull(),
+    environmentId: uuid('environment_id').notNull(),
+  },
+  (table) => [
+    unique('execution_results_execution_unique').on(table.executionId),
+    unique('execution_results_org_agent_idempotency_unique').on(
+      table.organizationId,
+      table.agentId,
+      table.idempotencyKeyHash,
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.environmentId, table.agentId, table.executionId],
+      foreignColumns: [
+        executions.organizationId,
+        executions.environmentId,
+        executions.agentId,
+        executions.id,
+      ],
+      name: 'execution_results_execution_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [table.organizationId, table.agentId, table.reportingCredentialId],
+      foreignColumns: [
+        agentCredentials.organizationId,
+        agentCredentials.agentId,
+        agentCredentials.id,
+      ],
+      name: 'execution_results_reporting_credential_tenant_fk',
+    }).onDelete('restrict'),
+    index('execution_results_org_reported_idx').on(
+      table.organizationId,
+      table.reportedAt,
+      table.id,
+    ),
+    check('execution_results_schema_version_check', sql`${table.schemaVersion} = 1`),
+    check(
+      'execution_results_hash_lengths_check',
+      sql`octet_length(${table.idempotencyKeyHash}) = 32 and octet_length(${table.requestHash}) = 32`,
+    ),
+    check(
+      'execution_results_result_code_check',
+      sql`${table.resultCode} is null or ${table.resultCode} ~ '^[A-Z][A-Z0-9_]{2,63}$'`,
+    ),
+    check(
+      'execution_results_metadata_check',
+      sql`${table.resultMetadata} is null or (jsonb_typeof(${table.resultMetadata}) = 'object' and jsonb_array_length(jsonb_path_query_array(${table.resultMetadata}, '$.keyvalue()')) <= 16 and octet_length(convert_to(${table.resultMetadata}::text, 'UTF8')) <= 4112 and not jsonb_path_exists(${table.resultMetadata}, '$.* ? (@.type() == "object" || @.type() == "array")'))`,
+    ),
+  ],
+);
+
+function executionRateLimitTable(name: string, credentialForeignKeyName: string) {
+  return pgTable(
+    name,
+    {
+      agentId: uuid('agent_id').notNull(),
+      credentialId: uuid('credential_id').notNull(),
+      organizationId: uuid('organization_id')
+        .notNull()
+        .references(() => organizations.id, { onDelete: 'restrict' }),
+      requestCount: smallint('request_count').notNull(),
+      updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+      windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.organizationId, table.credentialId] }),
+      foreignKey({
+        columns: [table.organizationId, table.agentId, table.credentialId],
+        foreignColumns: [
+          agentCredentials.organizationId,
+          agentCredentials.agentId,
+          agentCredentials.id,
+        ],
+        name: credentialForeignKeyName,
+      }).onDelete('restrict'),
+      check(`${name}_request_count_check`, sql`${table.requestCount} between 1 and 1000`),
+    ],
+  );
+}
+
+export const agentExecutionWriteRateLimits = executionRateLimitTable(
+  'agent_execution_write_rate_limits',
+  'agent_execution_write_rate_limits_credential_tenant_fk',
+);
+
+export const agentExecutionStatusRateLimits = executionRateLimitTable(
+  'agent_execution_status_rate_limits',
+  'agent_execution_status_rate_limits_credential_tenant_fk',
 );
 
 export const agentApprovalStatusRateLimits = pgTable(

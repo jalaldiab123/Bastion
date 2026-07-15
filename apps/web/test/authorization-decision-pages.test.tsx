@@ -48,6 +48,7 @@ function detail() {
     effect: 'allow' as const,
     engineVersion: '1.0.0',
     environmentName: 'Sandbox',
+    executionId: null,
     idempotencyKey: 'idempotency-key-sentinel',
     matchedRules: [
       {

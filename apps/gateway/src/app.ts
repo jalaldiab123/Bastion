@@ -5,13 +5,25 @@ import Fastify from 'fastify';
 
 import { agentCredentialFromRawHeaders } from '@bastion/auth';
 import type { GatewayConfig } from '@bastion/config';
-import type { AgentAuthenticationResult } from '@bastion/db';
+import {
+  MAX_AUTHORIZATION_BODY_BYTES,
+  MAX_EXECUTION_RESULT_BODY_BYTES,
+  MAX_EXECUTION_START_BODY_BYTES,
+  type AgentAuthenticationResult,
+} from '@bastion/db';
 import type { Logger } from '@bastion/observability';
 
 import { createLivenessResponse, createReadinessResponse, GATEWAY_SERVICE } from './health.js';
 import { handleAuthorization, type AuthorizeAgent } from './authorization-http.js';
 import { handleApprovalStatus, type GetApprovalStatus } from './approval-status-http.js';
-import { MAX_AUTHORIZATION_BODY_BYTES } from '@bastion/db';
+import {
+  handleExecutionResult,
+  handleExecutionStart,
+  handleExecutionStatus,
+  type GetExecutionStatus,
+  type ReportExecutionResult,
+  type StartExecution,
+} from './execution-http.js';
 
 export const MAX_BODY_BYTES = 1_048_576;
 export const MAX_URL_CHARACTERS = 2_048;
@@ -25,7 +37,10 @@ export type BuildServerOptions = Readonly<{
   checkDatabase: () => Promise<void>;
   config: GatewayConfig;
   getApprovalStatus: GetApprovalStatus;
+  getExecutionStatus?: GetExecutionStatus;
   logger: Logger;
+  reportExecutionResult?: ReportExecutionResult;
+  startExecution?: StartExecution;
 }>;
 
 function requestIdFromHeader(request: IncomingMessage): string {
@@ -46,6 +61,12 @@ function safeErrorBody(requestId: string, status: 'error' | 'not_found' | 'unaut
 }
 
 export function buildServer(options: BuildServerOptions) {
+  const unavailable = async (): Promise<never> => {
+    throw new Error('Execution service is unavailable');
+  };
+  const getExecutionStatus = options.getExecutionStatus ?? unavailable;
+  const reportExecutionResult = options.reportExecutionResult ?? unavailable;
+  const startExecution = options.startExecution ?? unavailable;
   const server = Fastify({
     bodyLimit: MAX_BODY_BYTES,
     connectionTimeout: REQUEST_TIMEOUT_MILLISECONDS,
@@ -138,6 +159,51 @@ export function buildServer(options: BuildServerOptions) {
     url: '/v1/approval-requests/:approvalRequestId',
   });
 
+  server.post(
+    '/v1/executions',
+    { bodyLimit: MAX_EXECUTION_START_BODY_BYTES },
+    async (request, reply) => handleExecutionStart(request, reply, startExecution),
+  );
+  server.route({
+    handler: async (request, reply) => {
+      reply.header('allow', 'POST');
+      reply.header('cache-control', 'no-store');
+      await reply.code(405).send(safeErrorBody(request.id, 'error'));
+    },
+    method: ['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'],
+    url: '/v1/executions',
+  });
+
+  server.post<{ Params: { executionId: string } }>(
+    '/v1/executions/:executionId/result',
+    { bodyLimit: MAX_EXECUTION_RESULT_BODY_BYTES },
+    async (request, reply) => handleExecutionResult(request, reply, reportExecutionResult),
+  );
+  server.route({
+    handler: async (request, reply) => {
+      reply.header('allow', 'POST');
+      reply.header('cache-control', 'no-store');
+      await reply.code(405).send(safeErrorBody(request.id, 'error'));
+    },
+    method: ['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'],
+    url: '/v1/executions/:executionId/result',
+  });
+
+  server.get<{ Params: { executionId: string } }>(
+    '/v1/executions/:executionId',
+    { exposeHeadRoute: false },
+    async (request, reply) => handleExecutionStatus(request, reply, getExecutionStatus),
+  );
+  server.route({
+    handler: async (request, reply) => {
+      reply.header('allow', 'GET');
+      reply.header('cache-control', 'no-store');
+      await reply.code(405).send(safeErrorBody(request.id, 'error'));
+    },
+    method: ['HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'],
+    url: '/v1/executions/:executionId',
+  });
+
   server.setNotFoundHandler(async (request, reply) => {
     await reply.code(404).send(safeErrorBody(request.id, 'not_found'));
   });
@@ -150,7 +216,10 @@ export function buildServer(options: BuildServerOptions) {
     if (
       !reply.sent &&
       (request.routeOptions.url === '/v1/authorize' ||
-        request.routeOptions.url === '/v1/approval-requests/:approvalRequestId')
+        request.routeOptions.url === '/v1/approval-requests/:approvalRequestId' ||
+        request.routeOptions.url === '/v1/executions' ||
+        request.routeOptions.url === '/v1/executions/:executionId/result' ||
+        request.routeOptions.url === '/v1/executions/:executionId')
     ) {
       reply.header('cache-control', 'no-store');
       await reply

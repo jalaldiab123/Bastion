@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify Phase 6 approval foundation
+    name: Verify Phase 7 execution-reporting foundation
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -38,6 +38,11 @@ jobs:
       APPROVAL_VALIDITY_TTL_SECONDS: '900'
       APPROVAL_STATUS_RATE_LIMIT_REQUESTS: '120'
       APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS: '60'
+      EXECUTION_START_TTL_SECONDS: '900'
+      EXECUTION_WRITE_RATE_LIMIT_REQUESTS: '60'
+      EXECUTION_WRITE_RATE_LIMIT_WINDOW_SECONDS: '60'
+      EXECUTION_STATUS_RATE_LIMIT_REQUESTS: '120'
+      EXECUTION_STATUS_RATE_LIMIT_WINDOW_SECONDS: '60'
       LOG_LEVEL: silent
       NODE_ENV: test
       PORT: '3000'

@@ -145,4 +145,10 @@ organization/agent-scoped idempotency, coherent policy evidence, fail-closed err
 limits, and a minimal safe human decision view. Phase 6 implements Milestone 7's atomic approval
 request creation, bounded review context, tenant-scoped queue, insert-only human resolution, expiry,
 and agent-qualified lifecycle polling. Runtime audit timelines, SDK behavior, execution authority,
-and execution reporting remain unimplemented.
+and independently verified execution remain unimplemented. Phase 6.5 separates the private product
+and public marketing websites without changing backend authority. Phase 7 adds one bounded,
+credential-authenticated execution start and one terminal agent-reported result per eligible
+decision, tenant-scoped human execution views, separate durable rate limits, and synthetic demo
+records. These records are agent assertions, not tool invocation or independently verified proof.
+The complete governed-agent timeline, analytics, exports/data controls, SDKs, native integrations,
+and production/pilot hardening remain later milestones.

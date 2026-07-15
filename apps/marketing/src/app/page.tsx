@@ -9,7 +9,7 @@ const FLOW_STEPS = [
   ['01', 'Agent identity', 'Credential and lifecycle state verified'],
   ['02', 'Policy evaluation', 'Deny-first deterministic rules evaluated'],
   ['03', 'Human judgment', 'Higher-risk action held for review'],
-  ['04', 'Durable record', 'Decision and exact evidence retained'],
+  ['04', 'Execution report', 'Agent-reported lifecycle state retained'],
 ] as const;
 
 const SECURITY_PRINCIPLES = [
@@ -136,7 +136,7 @@ export default function HomePage() {
         <div className="site-container">
           <SectionHeading
             eyebrow="Bastion control flow"
-            title="One governed path from identity to recorded decision."
+            title="One governed path from identity to reported outcome."
           />
           <div className="flow-rail">
             {FLOW_STEPS.map(([number, title, description]) => (

@@ -12,6 +12,8 @@ export const POLICY_VERSION_STATUSES = ['draft', 'published'] as const;
 export const AUTHORIZATION_DECISION_EFFECTS = ['allow', 'deny', 'approval_required'] as const;
 export const APPROVAL_EFFECTIVE_STATUSES = ['pending', 'approved', 'rejected', 'expired'] as const;
 export const APPROVAL_RESOLUTION_OUTCOMES = ['approved', 'rejected'] as const;
+export const EXECUTION_OUTCOMES = ['succeeded', 'failed'] as const;
+export const EXECUTION_STATUSES = ['started', ...EXECUTION_OUTCOMES] as const;
 
 export type UserStatus = (typeof USER_STATUSES)[number];
 export type OrganizationStatus = (typeof ORGANIZATION_STATUSES)[number];
@@ -25,6 +27,8 @@ export type PolicyVersionStatus = (typeof POLICY_VERSION_STATUSES)[number];
 export type AuthorizationDecisionEffect = (typeof AUTHORIZATION_DECISION_EFFECTS)[number];
 export type ApprovalEffectiveStatus = (typeof APPROVAL_EFFECTIVE_STATUSES)[number];
 export type ApprovalResolutionOutcome = (typeof APPROVAL_RESOLUTION_OUTCOMES)[number];
+export type ExecutionOutcome = (typeof EXECUTION_OUTCOMES)[number];
+export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number];
 
 function containsAsciiControlCharacter(value: string): boolean {
   for (const character of value) {
@@ -322,6 +326,105 @@ export const approvalResolutionNoteSchema = z.union([
     .refine((value) => !containsAsciiControlCharacter(value), 'must not contain control characters')
     .transform((value) => (value.length === 0 ? null : value)),
 ]);
+export const executionOutcomeSchema = z.enum(EXECUTION_OUTCOMES);
+export const executionStatusSchema = z.enum(EXECUTION_STATUSES);
+export const executionExternalReferenceSchema = z
+  .string()
+  .transform((value) => value.normalize('NFC').trim())
+  .pipe(
+    z
+      .string()
+      .min(1)
+      .max(128)
+      .refine(
+        (value) => !containsAsciiControlCharacter(value),
+        'must not contain control characters',
+      ),
+  );
+export const executionResultCodeSchema = z
+  .string()
+  .min(3)
+  .max(64)
+  .regex(/^[A-Z][A-Z0-9_]{2,63}$/u);
+const executionMetadataKeySchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine(
+    (value) =>
+      !containsAsciiControlCharacter(value) &&
+      value !== '__proto__' &&
+      value !== 'constructor' &&
+      value !== 'prototype',
+    'invalid result metadata key',
+  );
+const executionMetadataValueSchema = z.union([
+  z
+    .string()
+    .max(256)
+    .refine((value) => !containsAsciiControlCharacter(value), 'invalid result metadata value'),
+  z.boolean(),
+  z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+  z.null(),
+]);
+export const executionResultMetadataSchema = z
+  .record(executionMetadataKeySchema, executionMetadataValueSchema)
+  .superRefine((value, context) => {
+    const keys = Object.keys(value);
+    if (keys.length > 16) {
+      context.addIssue({ code: 'custom', message: 'result metadata has too many properties' });
+    }
+    const canonical = `{${keys
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${JSON.stringify(value[key])}`)
+      .join(',')}}`;
+    if (Buffer.byteLength(canonical, 'utf8') > 4 * 1_024) {
+      context.addIssue({ code: 'custom', message: 'result metadata is oversized' });
+    }
+  });
+export const executionStartRequestSchema = z.strictObject({
+  authorizationDecisionId: opaqueIdSchema,
+  externalReference: executionExternalReferenceSchema.optional(),
+  schemaVersion: z.literal(1),
+});
+export const executionResultRequestSchema = z.strictObject({
+  outcome: executionOutcomeSchema,
+  resultCode: executionResultCodeSchema.optional(),
+  resultMetadata: executionResultMetadataSchema.optional(),
+  schemaVersion: z.literal(1),
+});
+export const executionPageSchema = z.coerce.number().int().min(1).max(100).default(1);
+export type ExecutionResultMetadata = z.infer<typeof executionResultMetadataSchema>;
+export type ExecutionStartRequest = z.infer<typeof executionStartRequestSchema>;
+export type ExecutionResultRequest = z.infer<typeof executionResultRequestSchema>;
+export type ExecutionStartResponse = Readonly<{
+  authorizationDecisionId: string;
+  authorizationRequestId: string;
+  executionId: string;
+  idempotentReplay: boolean;
+  schemaVersion: 1;
+  startedAt: string;
+  status: 'started';
+}>;
+export type ExecutionResultResponse = Readonly<{
+  executionId: string;
+  idempotentReplay: boolean;
+  reportedAt: string;
+  resultCode: string | null;
+  schemaVersion: 1;
+  startedAt: string;
+  status: ExecutionOutcome;
+}>;
+export type ExecutionStatusResponse = Readonly<{
+  authorizationDecisionId: string;
+  authorizationRequestId: string;
+  executionId: string;
+  reportedAt: string | null;
+  resultCode: string | null;
+  schemaVersion: 1;
+  startedAt: string;
+  status: ExecutionStatus;
+}>;
 export const activityPageSchema = z.coerce.number().int().min(1).max(100).default(1);
 
 export const DOMAIN_ERROR_CODES = [

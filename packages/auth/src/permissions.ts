@@ -30,6 +30,7 @@ export const CONTROL_PLANE_PERMISSIONS = [
   'policies:change_status',
   'policies:simulate',
   'authorization_decisions:view',
+  'executions:view',
   'approvals:view',
   'approvals:decide',
 ] as const;
@@ -45,6 +46,7 @@ const BASIC_READ_PERMISSIONS = [
   'policies:view',
   'policy_versions:view',
   'authorization_decisions:view',
+  'executions:view',
   'approvals:view',
 ] as const satisfies readonly ControlPlanePermission[];
 

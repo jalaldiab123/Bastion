@@ -30,7 +30,13 @@ const FEATURES = [
   [
     'activity',
     'Durable records',
-    'Inspect tenant-scoped decisions and administrative activity without exposing raw attributes or credentials.',
+    'Inspect tenant-scoped decisions, agent-reported execution outcomes, and administrative activity without exposing raw attributes or credentials.',
+    'Available',
+  ],
+  [
+    'executions',
+    'Execution reporting',
+    'Agents can report that an eligible decision started and later report one terminal outcome. Bastion does not execute or independently verify the action.',
     'Available',
   ],
   [
@@ -82,6 +88,7 @@ export default function ProductPage() {
               'Bastion returns allow, deny, or approval required',
               'An authorized human reviews when needed',
               'The external agent remains responsible for execution',
+              'The agent may report started and terminal execution state to Bastion',
             ].map((step, index) => (
               <li key={step}>
                 <span>{index + 1}</span>
@@ -92,12 +99,12 @@ export default function ProductPage() {
           <div className="future-panel">
             <div>
               <p className="eyebrow">Upcoming</p>
-              <h2>Execution reporting and governed history</h2>
+              <h2>SDKs, integrations, and governed history</h2>
             </div>
             <p>
-              SDKs, native tool integrations, execution reporting, full governed-agent timelines,
-              analytics, incident investigation, and export workflows are planned capabilities—not
-              current product claims.
+              SDKs, native tool integrations, independently verified execution, full governed-agent
+              timelines, analytics, incident investigation, and export workflows are planned
+              capabilities—not current product claims.
             </p>
           </div>
         </div>
