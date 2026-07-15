@@ -1,6 +1,6 @@
 # Phase 7: Execution Reporting
 
-**Status:** Implemented locally; not committed
+**Status:** Committed and merged through PR #8; post-merge CI passing
 
 ## Scope and trust boundary
 
