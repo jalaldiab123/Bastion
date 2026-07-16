@@ -1,6 +1,6 @@
 # Phase 8: Governed history, observability, incidents, and data controls
 
-**Status:** Implemented locally; not committed
+**Status:** Committed and merged through PR #10; post-merge CI passing
 
 Phase 8 adds tenant-scoped investigation and analysis surfaces derived from Bastion's existing
 authorization, approval, execution, policy, and administrative records. It does not create a

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import '@bastion/ui/styles.css';
 import './styles.css';
+import './premium.css';
 
 export const metadata: Metadata = {
   description: 'Bastion private control plane for enterprise AI agents.',

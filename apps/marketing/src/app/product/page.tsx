@@ -40,6 +40,30 @@ const FEATURES = [
     'Available',
   ],
   [
+    'history',
+    'Governed history',
+    'Search the joined authorization, approval, execution, result, policy, and incident lifecycle for routed or reported actions.',
+    'Available',
+  ],
+  [
+    'observability',
+    'Operational observability',
+    'Analyze bounded tenant-scoped decision and reported-outcome cohorts without claiming complete network visibility.',
+    'Available',
+  ],
+  [
+    'incidents',
+    'Manual incidents',
+    'Create human-led investigations, link governed actions, and retain an append-only typed event timeline.',
+    'Available',
+  ],
+  [
+    'lock',
+    'Telemetry data controls',
+    'Reject, safely allow, or allowlist new optional context by environment with role-controlled visibility.',
+    'Available',
+  ],
+  [
     'shield',
     'Security controls',
     'Fail closed with revocation, disable controls, bounded requests, strict tenancy, and server-side RBAC.',
@@ -82,13 +106,13 @@ export default function ProductPage() {
           />
           <ol className="workflow">
             {[
-              'AI agent proposes an action',
-              'Bastion verifies agent identity',
+              'Bastion authenticates the agent identity',
+              'The authenticated agent proposes a bounded action',
               'Published policies evaluate deterministically',
-              'Bastion returns allow, deny, or approval required',
-              'An authorized human reviews when needed',
-              'The external agent remains responsible for execution',
-              'The agent may report started and terminal execution state to Bastion',
+              'An authorized human reviews the exact request when policy requires it',
+              'The agent reports that eligible execution started',
+              'The agent reports one succeeded or failed terminal result',
+              'Governed history joins the committed authorization, approval, execution, result, policy, and incident relationships for tenant-scoped review and investigation',
             ].map((step, index) => (
               <li key={step}>
                 <span>{index + 1}</span>
@@ -96,6 +120,11 @@ export default function ProductPage() {
               </li>
             ))}
           </ol>
+          <p className="truth-boundary">
+            This lifecycle includes only actions routed or reported through Bastion. Customer agents
+            remain responsible for external execution, and reported outcomes are not independently
+            verified by Bastion.
+          </p>
           <div className="future-panel">
             <div>
               <p className="eyebrow">Upcoming</p>

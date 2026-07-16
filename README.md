@@ -1,10 +1,9 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This branch adds **Phase 8 governed history,
-observability, manual incidents, and optional telemetry data controls** to the completed Phase 7
-lifecycle. It remains an unfinished development build, not a
-production-ready product.
+audit platform for enterprise AI agents. This branch applies a **Phase 8.5 premium two-site product
+refresh** to the completed Phase 8 governed-history, observability, incident, and telemetry-control
+foundation. It remains an unfinished development build, not a production-ready product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
 development identities, verifier-backed server sessions, login/logout, organization bootstrap and
@@ -87,6 +86,8 @@ tenant scoping, centralized RBAC, CSRF/origin validation, bounded request handli
 Its responsive application shell covers organization administration, agents and one-time
 credentials, policy lifecycle and simulation, authorization decisions, approvals, governed
 history, observability, manual incidents, optional telemetry controls, and administrative activity.
+The overview combines real tenant-scoped seven-day authorization and execution aggregates with
+recent governed actions and manual incidents; it contains no hard-coded customer metrics.
 
 `apps/marketing` is the public Bastion site for prospective customers, partners, investors, and
 candidates. Its routes are `/`, `/product`, `/security`, `/use-cases`, `/company`, and `/contact`.
@@ -95,8 +96,10 @@ prevent imports from database, authentication, tenant, authorization, approval, 
 packages. The contact form is an explicitly local UI demonstration and stores or transmits nothing.
 
 The intended production domains are `app.bastion.ai` for the private application and `bastion.ai`
-for the public website. No documentation, status, trust, internal-admin, or analytics website is
-introduced in Phase 6.5.
+for the public website. No documentation, status, trust, internal-admin, or separate analytics
+website is introduced. Phase 8.5 changes presentation only: database schema, runtime contracts,
+credential behavior, policy semantics, approvals, execution reporting, tenant isolation, and RBAC
+remain unchanged.
 
 ## Local demo workspace
 

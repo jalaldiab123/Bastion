@@ -43,6 +43,16 @@ const CONTROLS = [
     'Governed investigations',
     'Tenant-scoped history and manual incidents join committed lifecycle records without creating a competing mutable history projection.',
   ],
+  [
+    'executions',
+    'Authenticated execution assertions',
+    'Execution starts and terminal results are accepted as authenticated agent assertions. Bastion does not execute or independently verify the external action.',
+  ],
+  [
+    'members',
+    'Role-controlled telemetry visibility',
+    'Centralized server-side RBAC controls optional sensitive telemetry. Restricted roles do not receive those values in server-rendered data.',
+  ],
 ] as const;
 
 export default function SecurityPage() {
@@ -75,6 +85,16 @@ export default function SecurityPage() {
           />
           <div className="boundary-card">
             <h2>Honest assurance boundary</h2>
+            <p>
+              Governed history covers only actions routed or reported through Bastion. It does not
+              provide complete network visibility or automatically observe actions that bypass the
+              Bastion boundary.
+            </p>
+            <p>
+              Environment-level controls determine whether optional execution references, result
+              metadata, and approval context are rejected, safely allowed, or limited to a
+              normalized allowlist.
+            </p>
             <p>
               Bastion is a development-stage product. It is not represented as certified, compliant,
               penetration-tested, production-ready, or covered by an uptime guarantee.

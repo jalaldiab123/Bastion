@@ -40,6 +40,7 @@ export default async function ObservabilityPage({
       ...(parsed.action === undefined ? {} : { action: parsed.action }),
     },
   );
+  const maximumDailyVolume = Math.max(1, ...summary.daily.map((day) => day.total));
   return (
     <>
       <PageHeader
@@ -96,8 +97,25 @@ export default async function ObservabilityPage({
         />
       </div>
       <div className="dashboard-grid">
-        <section className="panel">
-          <h2>Daily decision volume</h2>
+        <section className="panel observability-volume-panel">
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">Selected cohort</p>
+              <h2>Daily decision volume</h2>
+            </div>
+            <span>{summary.daily.length} UTC days</span>
+          </div>
+          <div className="volume-chart" aria-label="Daily authorization request volume">
+            {summary.daily.map((day) => (
+              <div key={day.day}>
+                <span
+                  aria-label={`${day.day}: ${day.total} authorization requests`}
+                  style={{ height: `${Math.max(4, (day.total / maximumDailyVolume) * 100)}%` }}
+                />
+                <small>{day.day.slice(5)}</small>
+              </div>
+            ))}
+          </div>
           <table className="data-table">
             <thead>
               <tr>
