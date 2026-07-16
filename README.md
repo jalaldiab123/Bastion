@@ -1,9 +1,10 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. This branch applies a **Phase 8.5 premium two-site product
-refresh** to the completed Phase 8 governed-history, observability, incident, and telemetry-control
-foundation. It remains an unfinished development build, not a production-ready product.
+audit platform for enterprise AI agents. The implementation is complete through the merged
+**Phase 8.5 premium two-site product refresh**, including the Phase 8 governed-history,
+observability, incident, and telemetry-control foundation. It remains an unfinished development
+build, not a production-ready product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
 development identities, verifier-backed server sessions, login/logout, organization bootstrap and
@@ -221,7 +222,9 @@ production capacity.
 `APPROVAL_STATUS_RATE_LIMIT_REQUESTS`, and `APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS` configure the
 bounded pending lifetime, approved-state lifetime, and the dedicated credential polling bucket.
 
-`EXECUTION_START_TTL_SECONDS` configures the allow-to-start window. Execution starts/results use
+`EXECUTION_START_TTL_SECONDS` configures the allow-to-start window recorded on each new allow
+decision. Later configuration changes do not reinterpret that decision's deadline; legacy allow
+decisions without a recorded deadline fail closed as unavailable. Execution starts/results use
 `EXECUTION_WRITE_RATE_LIMIT_REQUESTS` and `EXECUTION_WRITE_RATE_LIMIT_WINDOW_SECONDS`; execution
 status uses the separate `EXECUTION_STATUS_RATE_LIMIT_REQUESTS` and
 `EXECUTION_STATUS_RATE_LIMIT_WINDOW_SECONDS` bucket.
@@ -278,6 +281,9 @@ Migration `0008` adds manual incidents, typed incident events, tenant-qualified 
 links, environment telemetry-control settings/keys, and bounded history indexes. It adds no
 lifecycle projection, automatic alert, export/retention job, destructive cascade, or Phase 9
 schema.
+Migration `0009` adds only the nullable, exact allow-start deadline on authorization decisions and
+a consistency check. New allow decisions always record it; legacy rows remain null and are reported
+as unavailable rather than being reinterpreted from current configuration.
 Inspect generated SQL before applying it and never edit an applied migration. Migration `0001` is
 additive and requires no backfill; rollback is a new reviewed migration after backing up any data,
 not an edit to migration history.
@@ -351,6 +357,7 @@ pnpm exec vitest run apps/gateway/test/execution-socket.integration.test.ts \
 - [Phase 6.5 two-website experience](docs/PHASE_6_5_TWO_WEBSITES.md)
 - [Phase 7 execution reporting](docs/PHASE_7_EXECUTION_REPORTING.md)
 - [Phase 8 history, observability, incidents, and data controls](docs/PHASE_8_HISTORY_OBSERVABILITY_INCIDENTS_DATA_CONTROLS.md)
+- [Phase 8.5 premium two-site refresh](docs/PHASE_8_5_PREMIUM_TWO_SITE_REFRESH.md)
 - [Runtime API](docs/API.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)

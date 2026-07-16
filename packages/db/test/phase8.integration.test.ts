@@ -5,7 +5,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 import { issueAgentCredentialToken } from '@bastion/auth';
 import { parseDatabaseConfig } from '@bastion/config';
-import { updateTelemetryDataControlsInputSchema } from '@bastion/shared';
+import { historyCursorSchema, updateTelemetryDataControlsInputSchema } from '@bastion/shared';
 
 import {
   addIncidentNote,
@@ -22,6 +22,7 @@ import {
   authorizationRequests,
   authorizeAgentAction,
   changeIncidentStatus,
+  countActiveIncidents,
   createDatabase,
   createIncident,
   enforceTelemetryDataControls,
@@ -79,6 +80,127 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
   const executionId = randomUUID();
   const resultId = randomUUID();
   const now = new Date();
+  let primaryIncidentId: string | undefined;
+
+  async function insertAllowLifecycle(
+    input: Readonly<{
+      action: string;
+      allowStartValidUntil?: Date | null;
+      receivedAt: Date;
+      resultDelayMilliseconds?: number;
+      resultOutcome?: 'failed' | 'succeeded';
+      startDelayMilliseconds?: number;
+      tool: string;
+    }>,
+  ): Promise<Readonly<{ decisionId: string; executionId: string | null; requestId: string }>> {
+    const requestId = randomUUID();
+    const decisionId = randomUUID();
+    await database.db.insert(authorizationRequests).values({
+      action: input.action,
+      agentId,
+      attributesHash: digest(`attributes-${requestId}`),
+      credentialId: credential.credentialId,
+      environmentId,
+      id: requestId,
+      idempotencyKeyHash: digest(`key-${requestId}`),
+      organizationId,
+      receivedAt: input.receivedAt,
+      requestHash: digest(`request-${requestId}`),
+      resourceType: 'invoice',
+      schemaVersion: 1,
+      tool: input.tool,
+    });
+    await database.db.insert(authorizationDecisions).values({
+      agentId,
+      allowStartValidUntil:
+        input.allowStartValidUntil === undefined
+          ? new Date(input.receivedAt.getTime() + 900_000)
+          : input.allowStartValidUntil,
+      decidedAt: input.receivedAt,
+      defaulted: false,
+      effect: 'allow',
+      engineVersion: '1.0.0',
+      environmentId,
+      evaluatedPolicyCount: 0,
+      evaluationDurationMicroseconds: 1,
+      id: decisionId,
+      matchedRuleCount: 0,
+      matchedRules: [],
+      organizationId,
+      policySnapshot: [],
+      policySnapshotHash: authorizationPolicySnapshotHash([]),
+      reasonCode: 'PHASE8_ASSURANCE_ALLOW',
+      requestId,
+      systemFailure: false,
+    });
+    if (input.startDelayMilliseconds === undefined) {
+      return { decisionId, executionId: null, requestId };
+    }
+    const createdExecutionId = randomUUID();
+    const startedAt = new Date(input.receivedAt.getTime() + input.startDelayMilliseconds);
+    await database.db.insert(executions).values({
+      agentId,
+      approvalOutcome: null,
+      approvalRequestId: null,
+      approvalResolutionId: null,
+      authorizationDecisionId: decisionId,
+      authorizationRequestId: requestId,
+      decisionEffect: 'allow',
+      environmentId,
+      externalReference: null,
+      id: createdExecutionId,
+      idempotencyKeyHash: digest(`execution-key-${requestId}`),
+      organizationId,
+      reportingCredentialId: credential.credentialId,
+      requestHash: digest(`execution-request-${requestId}`),
+      schemaVersion: 1,
+      startedAt,
+    });
+    if (input.resultOutcome !== undefined && input.resultDelayMilliseconds !== undefined) {
+      await database.db.insert(executionResults).values({
+        agentId,
+        environmentId,
+        executionId: createdExecutionId,
+        id: randomUUID(),
+        idempotencyKeyHash: digest(`result-key-${requestId}`),
+        organizationId,
+        outcome: input.resultOutcome,
+        reportedAt: new Date(startedAt.getTime() + input.resultDelayMilliseconds),
+        reportingCredentialId: credential.credentialId,
+        requestHash: digest(`result-request-${requestId}`),
+        resultCode: input.resultOutcome === 'succeeded' ? 'COMPLETED' : 'FAILED',
+        resultMetadata: null,
+        schemaVersion: 1,
+      });
+    }
+    return { decisionId, executionId: createdExecutionId, requestId };
+  }
+
+  async function setTelemetryModes(
+    approvalContextMode: 'allow_safe' | 'reject',
+    resultMetadataMode: 'allow_safe' | 'reject',
+  ): Promise<void> {
+    const current = (await listTelemetryDataControls(database, ownerContext, organizationId)).find(
+      (control) => control.environmentId === environmentId,
+    );
+    await updateTelemetryDataControls(
+      database,
+      ownerContext,
+      organizationId,
+      updateTelemetryDataControlsInputSchema.parse({
+        approvalContextAllowedKeys: [],
+        approvalContextBlockedKeys: [],
+        approvalContextMode,
+        environmentId,
+        expectedVersion: current?.version ?? 0,
+        externalReferenceMode: 'allow_safe',
+        resultMetadataAllowedKeys: [],
+        resultMetadataBlockedKeys: [],
+        resultMetadataMode,
+      }),
+      randomUUID(),
+    );
+  }
 
   async function waitForLock(fragment: string, minimum = 1): Promise<void> {
     for (let attempt = 0; attempt < 80; attempt += 1) {
@@ -290,6 +412,7 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
     });
     await database.db.insert(authorizationDecisions).values({
       agentId: otherAgentId,
+      allowStartValidUntil: new Date(now.getTime() + 900_000),
       decidedAt: now,
       defaulted: false,
       effect: 'allow',
@@ -350,6 +473,7 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
       });
       await database.db.insert(authorizationDecisions).values({
         agentId,
+        allowStartValidUntil: effect === 'allow' ? new Date(receivedAt.getTime() + 900_000) : null,
         decidedAt: receivedAt,
         defaulted: effect === 'deny',
         effect,
@@ -528,7 +652,7 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
       start: new Date(now.getTime() - 3_600_000),
       end: new Date(now.getTime() + 3_600_000),
     };
-    const history = await listGovernedHistory(database, ownerContext, organizationId, filters, 900);
+    const history = await listGovernedHistory(database, ownerContext, organizationId, filters);
     expect(history.items.map((item) => item.lifecycleState)).toEqual(
       expect.arrayContaining(['approval_start_window_expired', 'denied', 'succeeded']),
     );
@@ -538,7 +662,6 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
       ownerContext,
       organizationId,
       requestIds[1],
-      900,
     );
     expect(ownerDetail.externalReference).toBe('synthetic-reference');
     expect(ownerDetail.latestLifecycleAt).toBeInstanceOf(Date);
@@ -548,7 +671,6 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
       operatorContext,
       organizationId,
       requestIds[1],
-      900,
     );
     expect(operatorDetail.sensitiveTelemetryRedacted).toBe(true);
     expect(operatorDetail.externalReference).toBeNull();
@@ -585,14 +707,37 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
 
   it('keeps foreign governed actions opaque at both resource and active-organization boundaries', async () => {
     await expect(
-      getGovernedHistory(database, ownerContext, organizationId, otherRequestId, 900),
+      getGovernedHistory(database, ownerContext, organizationId, otherRequestId),
     ).rejects.toMatchObject({ code: 'not_found' });
     await expect(
-      getGovernedHistory(database, ownerContext, organizationId, randomUUID(), 900),
+      getGovernedHistory(database, ownerContext, organizationId, randomUUID()),
     ).rejects.toMatchObject({ code: 'not_found' });
     await expect(
-      getGovernedHistory(database, ownerContext, otherOrganizationId, otherRequestId, 900),
+      getGovernedHistory(database, ownerContext, otherOrganizationId, otherRequestId),
     ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('counts every active incident beyond the bounded incident-list page', async () => {
+    const rows = Array.from({ length: 31 }, (_, index) => {
+      const status: 'investigating' | 'open' | 'resolved' =
+        index < 14 ? 'open' : index < 27 ? 'investigating' : 'resolved';
+      return {
+        createdAt: new Date(now.getTime() + index),
+        createdByUserId: ownerId,
+        environmentId: null,
+        id: randomUUID(),
+        organizationId,
+        resolvedAt: status === 'resolved' ? new Date(now.getTime() + index) : null,
+        severity: 'low' as const,
+        status,
+        summary: `Synthetic aggregate incident ${index}`,
+        title: `Aggregate incident ${index}`,
+        updatedAt: new Date(now.getTime() + index),
+        version: 1,
+      };
+    });
+    await database.db.insert(incidents).values(rows);
+    await expect(countActiveIncidents(database, ownerContext, organizationId)).resolves.toBe(27);
   });
 
   it('creates an auditable incident and preserves append-only action links', async () => {
@@ -609,6 +754,7 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
       randomUUID(),
       now,
     );
+    primaryIncidentId = incidentId;
     await addIncidentNote(
       database,
       ownerContext,
@@ -795,6 +941,7 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
   });
 
   it('serializes genuinely concurrent incident mutations through the organization lock', async () => {
+    if (primaryIncidentId === undefined) throw new Error('Primary incident fixture is unavailable');
     const blocker = await database.pool.connect();
     let committed = false;
     try {
@@ -808,13 +955,7 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
         organizationId,
         {
           expectedVersion: 4,
-          incidentId: (
-            await database.db
-              .select({ id: incidents.id })
-              .from(incidents)
-              .where(eq(incidents.organizationId, organizationId))
-              .limit(1)
-          )[0]!.id,
+          incidentId: primaryIncidentId,
           status: 'resolved',
         },
         randomUUID(),
@@ -825,13 +966,7 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
         organizationId,
         {
           expectedVersion: 4,
-          incidentId: (
-            await database.db
-              .select({ id: incidents.id })
-              .from(incidents)
-              .where(eq(incidents.organizationId, organizationId))
-              .limit(1)
-          )[0]!.id,
+          incidentId: primaryIncidentId,
           note: 'Concurrent synthetic note.',
         },
         randomUUID(),
@@ -845,7 +980,7 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
       const [incident] = await database.db
         .select({ version: incidents.version })
         .from(incidents)
-        .where(eq(incidents.organizationId, organizationId));
+        .where(eq(incidents.id, primaryIncidentId));
       expect(incident?.version).toBe(5);
     } finally {
       if (!committed) await blocker.query('rollback').catch(() => undefined);
@@ -904,6 +1039,460 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
     } finally {
       if (!committed) await blocker.query('rollback').catch(() => undefined);
       blocker.release();
+    }
+  });
+
+  it('serializes result metadata and approval context against telemetry-control updates', async () => {
+    await setTelemetryModes('allow_safe', 'allow_safe');
+    const resultLifecycle = await insertAllowLifecycle({
+      action: 'metadata-race',
+      receivedAt: new Date(),
+      startDelayMilliseconds: 1,
+      tool: 'telemetry_race',
+    });
+    if (resultLifecycle.executionId === null) throw new Error('Execution fixture is unavailable');
+    const current = (await listTelemetryDataControls(database, ownerContext, organizationId)).find(
+      (control) => control.environmentId === environmentId,
+    );
+    if (current === undefined) throw new Error('Telemetry-control fixture is unavailable');
+    const rejectInput = updateTelemetryDataControlsInputSchema.parse({
+      approvalContextAllowedKeys: [],
+      approvalContextBlockedKeys: [],
+      approvalContextMode: 'reject',
+      environmentId,
+      expectedVersion: current.version,
+      externalReferenceMode: 'allow_safe',
+      resultMetadataAllowedKeys: [],
+      resultMetadataBlockedKeys: [],
+      resultMetadataMode: 'reject',
+    });
+    const blocker = await database.pool.connect();
+    try {
+      await blocker.query('begin');
+      await blocker.query('select id from organizations where id = $1 for update', [
+        organizationId,
+      ]);
+      const resultWrite = reportAgentExecutionResult(
+        database,
+        credential.rawToken,
+        resultLifecycle.executionId,
+        `phase8-result-race-${randomUUID()}`,
+        new TextEncoder().encode(
+          JSON.stringify({
+            outcome: 'succeeded',
+            resultMetadata: { note: 'synthetic' },
+            schemaVersion: 1,
+          }),
+        ),
+        { maximumRequests: 1_000, windowSeconds: 60 },
+      );
+      const settingsWrite = updateTelemetryDataControls(
+        database,
+        ownerContext,
+        organizationId,
+        rejectInput,
+        randomUUID(),
+      );
+      await waitForLock('organizations', 2);
+      await blocker.query('commit');
+      const [resultOutcome, settingsOutcome] = await Promise.all([resultWrite, settingsWrite]);
+      expect(['invalid_request', 'recorded']).toContain(resultOutcome.status);
+      expect(settingsOutcome).toBeUndefined();
+      const storedResults = await database.db
+        .select()
+        .from(executionResults)
+        .where(eq(executionResults.executionId, resultLifecycle.executionId));
+      expect(storedResults).toHaveLength(resultOutcome.status === 'recorded' ? 1 : 0);
+    } finally {
+      await blocker.query('rollback').catch(() => undefined);
+      blocker.release();
+    }
+
+    await setTelemetryModes('allow_safe', 'allow_safe');
+    const control = (await listTelemetryDataControls(database, ownerContext, organizationId)).find(
+      (item) => item.environmentId === environmentId,
+    );
+    if (control === undefined) throw new Error('Telemetry-control fixture is unavailable');
+    const approvalReject = updateTelemetryDataControlsInputSchema.parse({
+      approvalContextAllowedKeys: [],
+      approvalContextBlockedKeys: [],
+      approvalContextMode: 'reject',
+      environmentId,
+      expectedVersion: control.version,
+      externalReferenceMode: 'allow_safe',
+      resultMetadataAllowedKeys: [],
+      resultMetadataBlockedKeys: [],
+      resultMetadataMode: 'allow_safe',
+    });
+    const approvalBlocker = await database.pool.connect();
+    const authorizationKey = `phase8-approval-context-race-${randomUUID()}`;
+    const authorizationBody = new TextEncoder().encode(
+      JSON.stringify({
+        action: 'approval-context-race',
+        approvalContext: { invoice_id: 'SYNTHETIC' },
+        attributes: {},
+        schemaVersion: 1,
+        tool: 'telemetry_race',
+      }),
+    );
+    try {
+      await approvalBlocker.query('begin');
+      await approvalBlocker.query('select id from organizations where id = $1 for update', [
+        organizationId,
+      ]);
+      const authorization = authorizeAgentAction(
+        database,
+        credential.rawToken,
+        authorizationKey,
+        authorizationBody,
+        { maximumRequests: 1_000, windowSeconds: 60 },
+      );
+      const settings = updateTelemetryDataControls(
+        database,
+        ownerContext,
+        organizationId,
+        approvalReject,
+        randomUUID(),
+      );
+      await waitForLock('organizations', 2);
+      await approvalBlocker.query('commit');
+      const [authorizationOutcome] = await Promise.all([authorization, settings]);
+      expect(['decided', 'invalid_request']).toContain(authorizationOutcome.status);
+      const replay = await authorizeAgentAction(
+        database,
+        credential.rawToken,
+        authorizationKey,
+        authorizationBody,
+        { maximumRequests: 1_000, windowSeconds: 60 },
+      );
+      if (authorizationOutcome.status === 'decided') {
+        expect(replay).toMatchObject({ status: 'decided', response: { idempotentReplay: true } });
+      } else {
+        expect(replay).toEqual({ status: 'invalid_request' });
+      }
+      await expect(
+        authorizeAgentAction(
+          database,
+          credential.rawToken,
+          `phase8-approval-context-new-${randomUUID()}`,
+          authorizationBody,
+          { maximumRequests: 1_000, windowSeconds: 60 },
+        ),
+      ).resolves.toEqual({ status: 'invalid_request' });
+    } finally {
+      await approvalBlocker.query('rollback').catch(() => undefined);
+      approvalBlocker.release();
+    }
+  });
+
+  it('serializes duplicate and foreign incident-action links without cross-tenant residue', async () => {
+    const duplicateIncident = await createIncident(
+      database,
+      ownerContext,
+      organizationId,
+      {
+        environmentId: null,
+        severity: 'medium',
+        summary: 'Duplicate race',
+        title: 'Duplicate link race',
+      },
+      randomUUID(),
+    );
+    const blocker = await database.pool.connect();
+    try {
+      await blocker.query('begin');
+      await blocker.query('select id from organizations where id = $1 for update', [
+        organizationId,
+      ]);
+      const first = linkIncidentAction(
+        database,
+        ownerContext,
+        organizationId,
+        {
+          authorizationRequestId: requestIds[1],
+          expectedVersion: 1,
+          incidentId: duplicateIncident,
+        },
+        randomUUID(),
+      );
+      const second = linkIncidentAction(
+        database,
+        ownerContext,
+        organizationId,
+        {
+          authorizationRequestId: requestIds[1],
+          expectedVersion: 1,
+          incidentId: duplicateIncident,
+        },
+        randomUUID(),
+      );
+      await waitForLock('organizations', 2);
+      await blocker.query('commit');
+      const outcomes = await Promise.allSettled([first, second]);
+      expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
+      expect(
+        await database.db
+          .select()
+          .from(incidentActionLinks)
+          .where(eq(incidentActionLinks.incidentId, duplicateIncident)),
+      ).toHaveLength(1);
+    } finally {
+      await blocker.query('rollback').catch(() => undefined);
+      blocker.release();
+    }
+
+    const foreignIncident = await createIncident(
+      database,
+      ownerContext,
+      organizationId,
+      {
+        environmentId: null,
+        severity: 'medium',
+        summary: 'Foreign race',
+        title: 'Foreign link race',
+      },
+      randomUUID(),
+    );
+    const foreignBlocker = await database.pool.connect();
+    try {
+      await foreignBlocker.query('begin');
+      await foreignBlocker.query('select id from organizations where id = $1 for update', [
+        organizationId,
+      ]);
+      const valid = linkIncidentAction(
+        database,
+        ownerContext,
+        organizationId,
+        { authorizationRequestId: requestIds[1], expectedVersion: 1, incidentId: foreignIncident },
+        randomUUID(),
+      );
+      const foreign = linkIncidentAction(
+        database,
+        ownerContext,
+        organizationId,
+        { authorizationRequestId: otherRequestId, expectedVersion: 1, incidentId: foreignIncident },
+        randomUUID(),
+      );
+      await waitForLock('organizations', 2);
+      await foreignBlocker.query('commit');
+      const outcomes = await Promise.allSettled([valid, foreign]);
+      expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
+      const links = await database.db
+        .select({ authorizationRequestId: incidentActionLinks.authorizationRequestId })
+        .from(incidentActionLinks)
+        .where(eq(incidentActionLinks.incidentId, foreignIncident));
+      expect(links).toEqual([{ authorizationRequestId: requestIds[1] }]);
+    } finally {
+      await foreignBlocker.query('rollback').catch(() => undefined);
+      foreignBlocker.release();
+    }
+  });
+
+  it('uses stored allow deadlines and exact inclusive time boundaries', async () => {
+    const clock = await database.pool.query<{ now: Date }>('select clock_timestamp() as now');
+    const boundary = clock.rows[0]?.now;
+    if (boundary === undefined) throw new Error('History boundary clock is unavailable');
+    const legacy = await insertAllowLifecycle({
+      action: 'legacy',
+      allowStartValidUntil: null,
+      receivedAt: new Date(boundary.getTime() - 2_000),
+      tool: 'deadline_test',
+    });
+    const exact = await insertAllowLifecycle({
+      action: 'exact',
+      allowStartValidUntil: boundary,
+      receivedAt: new Date(boundary.getTime() - 1_000),
+      tool: 'deadline_test',
+    });
+    const available = await insertAllowLifecycle({
+      action: 'available',
+      allowStartValidUntil: new Date(boundary.getTime() + 60_000),
+      receivedAt: boundary,
+      tool: 'deadline_test',
+    });
+    const history = await listGovernedHistory(database, ownerContext, organizationId, {
+      end: boundary,
+      start: new Date(boundary.getTime() - 2_000),
+      tool: 'deadline_test',
+    });
+    const states = new Map(
+      history.items.map((item) => [item.authorizationRequestId, item.lifecycleState]),
+    );
+    expect(states.get(legacy.requestId)).toBe('unavailable');
+    expect(states.get(exact.requestId)).toBe('allow_start_window_expired');
+    expect(states.get(available.requestId)).toBe('allowed_not_started');
+    const summary = await getObservabilitySummary(database, ownerContext, organizationId, {
+      end: boundary,
+      start: new Date(boundary.getTime() - 2_000),
+      tool: 'deadline_test',
+    });
+    expect(summary.allowLifecycle).toEqual({
+      availableToStart: 1,
+      expiredBeforeStart: 1,
+      legacyUnavailable: 1,
+    });
+  });
+
+  it('returns zero-safe metrics, exact filters, odd and even medians, and stable pages', async () => {
+    const empty = await getObservabilitySummary(database, ownerContext, organizationId, {
+      action: 'no_matches',
+      end: new Date(Date.now() + 60_000),
+      start: new Date(Date.now() - 60_000),
+    });
+    expect(empty.authorizationCount).toBe(0);
+    expect(empty.effects.allow.rate).toBe(0);
+    expect(empty.execution.successRate).toBe(0);
+    expect(empty.authorizationToStartMedianMilliseconds).toBeNull();
+    expect(empty.execution.medianDurationMilliseconds).toBeNull();
+
+    const medianStart = new Date(Date.now() - 120_000);
+    for (const [index, startDelay] of [1_000, 3_000, 5_000].entries()) {
+      await insertAllowLifecycle({
+        action: 'measure',
+        receivedAt: new Date(medianStart.getTime() + index * 10_000),
+        resultDelayMilliseconds: (index + 1) * 2_000,
+        resultOutcome: 'succeeded',
+        startDelayMilliseconds: startDelay,
+        tool: 'median_test',
+      });
+    }
+    const range = {
+      end: new Date(),
+      start: new Date(medianStart.getTime() - 1_000),
+      tool: 'median_test',
+    };
+    const odd = await getObservabilitySummary(database, ownerContext, organizationId, range);
+    expect(odd.authorizationToStartMedianMilliseconds).toBe(3_000);
+    expect(odd.execution.medianDurationMilliseconds).toBe(4_000);
+    await insertAllowLifecycle({
+      action: 'measure',
+      receivedAt: new Date(medianStart.getTime() + 40_000),
+      resultDelayMilliseconds: 8_000,
+      resultOutcome: 'succeeded',
+      startDelayMilliseconds: 7_000,
+      tool: 'median_test',
+    });
+    const even = await getObservabilitySummary(database, ownerContext, organizationId, range);
+    expect(even.authorizationToStartMedianMilliseconds).toBe(4_000);
+    expect(even.execution.medianDurationMilliseconds).toBe(5_000);
+
+    for (let index = 0; index < 28; index += 1) {
+      await insertAllowLifecycle({
+        action: 'paginate',
+        receivedAt: new Date(medianStart.getTime() - 30_000),
+        tool: 'pagination_test',
+      });
+    }
+    const first = await listGovernedHistory(database, ownerContext, organizationId, {
+      action: 'paginate',
+      agentId,
+      end: new Date(),
+      environmentId,
+      start: new Date(medianStart.getTime() - 60_000),
+      tool: 'pagination_test',
+    });
+    expect(first.items).toHaveLength(25);
+    const cursor = historyCursorSchema.parse(first.nextCursor);
+    const second = await listGovernedHistory(database, ownerContext, organizationId, {
+      action: 'paginate',
+      agentId,
+      cursor,
+      end: new Date(),
+      environmentId,
+      start: new Date(medianStart.getTime() - 60_000),
+      tool: 'pagination_test',
+    });
+    expect(second.items).toHaveLength(3);
+    expect(
+      new Set([...first.items, ...second.items].map((item) => item.authorizationRequestId)).size,
+    ).toBe(28);
+    expect(
+      await listGovernedHistory(database, ownerContext, organizationId, {
+        action: 'paginate',
+        agentId: randomUUID(),
+        end: new Date(),
+        environmentId,
+        start: new Date(medianStart.getTime() - 60_000),
+        tool: 'pagination_test',
+      }),
+    ).toMatchObject({ items: [] });
+  });
+
+  it('keeps history coherent across approval expiry and execution-result commits', async () => {
+    await database.pool.query(
+      `update approval_resolutions
+          set approved_valid_until = clock_timestamp() + interval '1 hour'
+        where organization_id = $1 and id = $2`,
+      [organizationId, expiredApprovalResolutionId],
+    );
+    const historyBlocker = await database.pool.connect();
+    try {
+      await historyBlocker.query('begin');
+      await historyBlocker.query('select id from organizations where id = $1 for update', [
+        organizationId,
+      ]);
+      const pendingHistory = getGovernedHistory(
+        database,
+        ownerContext,
+        organizationId,
+        expiredApprovalRequestId,
+      );
+      await waitForLock('organizations');
+      await historyBlocker.query(
+        `update approval_resolutions
+            set approved_valid_until = clock_timestamp() - interval '1 second'
+          where organization_id = $1 and id = $2`,
+        [organizationId, expiredApprovalResolutionId],
+      );
+      await historyBlocker.query('commit');
+      const history = await pendingHistory;
+      expect(['approval_start_window_expired', 'approved_not_started']).toContain(
+        history.lifecycleState,
+      );
+      expect(history.executionState).toBe('none');
+    } finally {
+      await historyBlocker.query('rollback').catch(() => undefined);
+      historyBlocker.release();
+    }
+
+    await setTelemetryModes('allow_safe', 'allow_safe');
+    const lifecycle = await insertAllowLifecycle({
+      action: 'history-result-race',
+      receivedAt: new Date(),
+      startDelayMilliseconds: 1,
+      tool: 'history_race',
+    });
+    if (lifecycle.executionId === null) throw new Error('History execution fixture is unavailable');
+    const resultBlocker = await database.pool.connect();
+    try {
+      await resultBlocker.query('begin');
+      await resultBlocker.query('select id from organizations where id = $1 for update', [
+        organizationId,
+      ]);
+      const historyRead = getGovernedHistory(
+        database,
+        ownerContext,
+        organizationId,
+        lifecycle.requestId,
+      );
+      const resultWrite = reportAgentExecutionResult(
+        database,
+        credential.rawToken,
+        lifecycle.executionId,
+        `phase8-history-result-${randomUUID()}`,
+        new TextEncoder().encode(JSON.stringify({ outcome: 'succeeded', schemaVersion: 1 })),
+        { maximumRequests: 1_000, windowSeconds: 60 },
+      );
+      await waitForLock('organizations', 2);
+      await resultBlocker.query('commit');
+      const [history, result] = await Promise.all([historyRead, resultWrite]);
+      expect(result.status).toBe('recorded');
+      expect(['started', 'succeeded']).toContain(history.lifecycleState);
+      if (history.lifecycleState === 'succeeded') expect(history.reportedAt).toBeInstanceOf(Date);
+      else expect(history.reportedAt).toBeNull();
+    } finally {
+      await resultBlocker.query('rollback').catch(() => undefined);
+      resultBlocker.release();
     }
   });
 });

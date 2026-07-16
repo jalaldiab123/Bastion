@@ -30,13 +30,7 @@ export default async function AgentHistoryPage({
   }
   const filters = { ...parseHistoryFilters({}), agentId: agent.id };
   const [history, administrative] = await Promise.all([
-    listGovernedHistory(
-      runtime.database,
-      session,
-      organizationId,
-      filters,
-      runtime.config.executionStartTtlSeconds,
-    ),
+    listGovernedHistory(runtime.database, session, organizationId, filters),
     listAgentAdministrativeHistory(runtime.database, session, organizationId, agent.id),
   ]);
   return (

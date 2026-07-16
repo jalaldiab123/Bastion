@@ -98,7 +98,7 @@ const executionStateExpression = sql<HistoryExecutionState>`case
   when ${executions.id} is not null then 'started'
   else 'none' end`;
 
-const lifecycleExpression = (now: Date, allowTtlSeconds: number) =>
+const lifecycleExpression = (now: Date) =>
   sql<GovernedLifecycleState>`case
     when ${executionResults.outcome} = 'succeeded' then 'succeeded'
     when ${executionResults.outcome} = 'failed' then 'failed'
@@ -110,7 +110,8 @@ const lifecycleExpression = (now: Date, allowTtlSeconds: number) =>
     when ${approvalResolutions.outcome} = 'approved' then 'approved_not_started'
     when ${approvalRequests.pendingExpiresAt} <= ${now} then 'approval_expired'
     when ${authorizationDecisions.effect} = 'approval_required' then 'awaiting_approval'
-    when ${authorizationDecisions.effect} = 'allow' and ${authorizationDecisions.decidedAt} + (${allowTtlSeconds} * interval '1 second') <= ${now} then 'allow_start_window_expired'
+    when ${authorizationDecisions.effect} = 'allow' and ${authorizationDecisions.allowStartValidUntil} is null then 'unavailable'
+    when ${authorizationDecisions.effect} = 'allow' and ${authorizationDecisions.allowStartValidUntil} <= ${now} then 'allow_start_window_expired'
     when ${authorizationDecisions.effect} = 'allow' then 'allowed_not_started'
     else 'unavailable' end`;
 
@@ -129,12 +130,7 @@ const incidentLinkedExpression = (organizationId: string) => sql<boolean>`exists
     and ${incidentActionLinks.authorizationRequestId} = ${authorizationRequests.id}
 )`;
 
-function historyConditions(
-  organizationId: string,
-  filters: HistoryFilters,
-  now: Date,
-  allowTtlSeconds: number,
-): SQL[] {
+function historyConditions(organizationId: string, filters: HistoryFilters, now: Date): SQL[] {
   const conditions: SQL[] = [
     eq(authorizationRequests.organizationId, organizationId),
     gte(authorizationRequests.receivedAt, filters.start),
@@ -154,7 +150,7 @@ function historyConditions(
   if (filters.executionOutcome !== undefined)
     conditions.push(sql`${executionStateExpression} = ${filters.executionOutcome}`);
   if (filters.lifecycleState !== undefined)
-    conditions.push(sql`${lifecycleExpression(now, allowTtlSeconds)} = ${filters.lifecycleState}`);
+    conditions.push(sql`${lifecycleExpression(now)} = ${filters.lifecycleState}`);
   if (filters.incidentLinked !== undefined)
     conditions.push(sql`${incidentLinkedExpression(organizationId)} = ${filters.incidentLinked}`);
   if (filters.policyId !== undefined) {
@@ -181,7 +177,6 @@ export async function listGovernedHistory(
   context: SessionContext,
   organizationId: string,
   filters: HistoryFilters,
-  allowTtlSeconds: number,
 ): Promise<GovernedHistoryPage> {
   return database.db.transaction(
     async (transaction) => {
@@ -201,7 +196,7 @@ export async function listGovernedHistory(
           executionState: executionStateExpression,
           incidentLinked: incidentLinkedExpression(organizationId),
           latestLifecycleAt: latestLifecycleExpression,
-          lifecycleState: lifecycleExpression(now, allowTtlSeconds),
+          lifecycleState: lifecycleExpression(now),
           policyReason: authorizationDecisions.reasonCode,
           receivedAt: authorizationRequests.receivedAt,
           resourceType: authorizationRequests.resourceType,
@@ -257,7 +252,7 @@ export async function listGovernedHistory(
             eq(executionResults.executionId, executions.id),
           ),
         )
-        .where(and(...historyConditions(organizationId, filters, now, allowTtlSeconds)))
+        .where(and(...historyConditions(organizationId, filters, now)))
         .orderBy(desc(authorizationRequests.receivedAt), desc(authorizationRequests.id))
         .limit(HISTORY_PAGE_SIZE + 1);
       const items = rows.slice(0, HISTORY_PAGE_SIZE).map((row) => ({
@@ -302,7 +297,6 @@ export async function getGovernedHistory(
   context: SessionContext,
   organizationId: string,
   authorizationRequestId: string,
-  allowTtlSeconds: number,
 ): Promise<GovernedHistoryDetail> {
   const parsed = opaqueIdSchema.safeParse(authorizationRequestId);
   if (!parsed.success) throw new DomainError('not_found');
@@ -342,7 +336,7 @@ export async function getGovernedHistory(
           executionState: executionStateExpression,
           incidentLinked: incidentLinkedExpression(organizationId),
           latestLifecycleAt: latestLifecycleExpression,
-          lifecycleState: lifecycleExpression(now, allowTtlSeconds),
+          lifecycleState: lifecycleExpression(now),
           matchedRuleCount: authorizationDecisions.matchedRuleCount,
           matchedRules: authorizationDecisions.matchedRules,
           pendingExpiresAt: approvalRequests.pendingExpiresAt,

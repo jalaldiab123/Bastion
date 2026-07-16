@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { and, desc, eq, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { hasPermission } from '@bastion/auth';
 
@@ -22,15 +22,17 @@ import {
 } from '@bastion/shared';
 
 import {
-  AGENT_CREDENTIAL_TOUCH_INTERVAL_MILLISECONDS,
   loadAgentCredentialCandidate,
   lockAgentCredentialForAuthorization,
+  readAgentCredentialDatabaseTime,
+  revalidateLockedAgentCredential,
+  touchLockedAgentCredential,
+  type AgentIdentityContext,
 } from './agent-authentication.js';
 import { hasDatabaseErrorCode, type SessionContext } from './domain.js';
 import type { DatabaseRuntime } from './index.js';
 import {
   agentApprovalStatusRateLimits,
-  agentCredentials,
   agents,
   approvalRequests,
   approvalResolutions,
@@ -59,6 +61,14 @@ export type ApprovalStatusRateLimitConfig = Readonly<{
   maximumRequests: number;
   windowSeconds: number;
 }>;
+
+type LockedApprovalStatusRateLimit = Readonly<{
+  created: boolean;
+  requestCount: number;
+  windowStartedAt: Date;
+}>;
+
+class ApprovalStatusAuthenticationRollback extends Error {}
 
 type ApprovalLifecycleRow = Readonly<{
   approvalRequestId: string;
@@ -679,12 +689,11 @@ export async function resolveApprovalRequest(
   }
 }
 
-async function consumeApprovalStatusRateLimit(
+async function lockApprovalStatusRateLimit(
   transaction: TenantTransaction,
-  identity: Readonly<{ agentId: string; credentialId: string; organizationId: string }>,
-  config: ApprovalStatusRateLimitConfig,
-  now: Date,
-): Promise<Readonly<{ allowed: true } | { allowed: false; retryAfterSeconds: number }>> {
+  identity: AgentIdentityContext,
+  initialNow: Date,
+): Promise<LockedApprovalStatusRateLimit> {
   const created = await transaction
     .insert(agentApprovalStatusRateLimits)
     .values({
@@ -692,19 +701,46 @@ async function consumeApprovalStatusRateLimit(
       credentialId: identity.credentialId,
       organizationId: identity.organizationId,
       requestCount: 1,
-      updatedAt: now,
-      windowStartedAt: now,
+      updatedAt: initialNow,
+      windowStartedAt: initialNow,
     })
     .onConflictDoNothing()
     .returning({ credentialId: agentApprovalStatusRateLimits.credentialId });
-  if (created.length === 1) return { allowed: true };
+  if (created.length === 1) {
+    return { created: true, requestCount: 1, windowStartedAt: initialNow };
+  }
   const bucket = await transaction.execute<{ requestCount: number; windowStartedAt: unknown }>(
     sql`select ${agentApprovalStatusRateLimits.requestCount} as "requestCount", ${agentApprovalStatusRateLimits.windowStartedAt} as "windowStartedAt" from ${agentApprovalStatusRateLimits} where ${agentApprovalStatusRateLimits.organizationId} = ${identity.organizationId} and ${agentApprovalStatusRateLimits.agentId} = ${identity.agentId} and ${agentApprovalStatusRateLimits.credentialId} = ${identity.credentialId} for update`,
   );
   const current = bucket.rows[0];
   if (current === undefined) throw new Error('Approval status rate-limit bucket is unavailable');
-  const windowStartedAt = databaseTimestamp(current.windowStartedAt);
-  const windowEndsAt = windowStartedAt.getTime() + config.windowSeconds * 1_000;
+  return {
+    created: false,
+    requestCount: current.requestCount,
+    windowStartedAt: databaseTimestamp(current.windowStartedAt),
+  };
+}
+
+async function finalizeApprovalStatusRateLimit(
+  transaction: TenantTransaction,
+  identity: AgentIdentityContext,
+  config: ApprovalStatusRateLimitConfig,
+  locked: LockedApprovalStatusRateLimit,
+  now: Date,
+): Promise<Readonly<{ allowed: true } | { allowed: false; retryAfterSeconds: number }>> {
+  const windowEndsAt = locked.windowStartedAt.getTime() + config.windowSeconds * 1_000;
+  if (locked.created) {
+    await transaction
+      .update(agentApprovalStatusRateLimits)
+      .set({ requestCount: 1, updatedAt: now, windowStartedAt: now })
+      .where(
+        and(
+          eq(agentApprovalStatusRateLimits.organizationId, identity.organizationId),
+          eq(agentApprovalStatusRateLimits.credentialId, identity.credentialId),
+        ),
+      );
+    return { allowed: true };
+  }
   if (now.getTime() >= windowEndsAt) {
     await transaction
       .update(agentApprovalStatusRateLimits)
@@ -717,7 +753,7 @@ async function consumeApprovalStatusRateLimit(
       );
     return { allowed: true };
   }
-  if (current.requestCount >= config.maximumRequests) {
+  if (locked.requestCount >= config.maximumRequests) {
     return {
       allowed: false,
       retryAfterSeconds: Math.max(1, Math.ceil((windowEndsAt - now.getTime()) / 1_000)),
@@ -725,7 +761,7 @@ async function consumeApprovalStatusRateLimit(
   }
   await transaction
     .update(agentApprovalStatusRateLimits)
-    .set({ requestCount: current.requestCount + 1, updatedAt: now })
+    .set({ requestCount: locked.requestCount + 1, updatedAt: now })
     .where(
       and(
         eq(agentApprovalStatusRateLimits.organizationId, identity.organizationId),
@@ -755,65 +791,65 @@ export async function getAgentApprovalStatus(
   }
   const candidate = await loadAgentCredentialCandidate(database, rawToken);
   if (candidate === null) return { status: 'unauthenticated' };
-  return database.db.transaction(async (transaction) => {
-    const locked = await lockAgentCredentialForAuthorization(transaction, candidate, rawToken);
-    if (locked === null) return { status: 'unauthenticated' } as const;
-    const now = await readDatabaseTime(transaction);
-    if (locked.expiresAt !== null && locked.expiresAt <= now) {
-      return { status: 'unauthenticated' } as const;
-    }
-    const identity = locked.context;
-    const rate = await consumeApprovalStatusRateLimit(transaction, identity, rateLimit, now);
-    if (!rate.allowed) {
-      return { retryAfterSeconds: rate.retryAfterSeconds, status: 'rate_limited' } as const;
-    }
-    await transaction
-      .update(agentCredentials)
-      .set({ lastUsedAt: now })
-      .where(
-        and(
-          eq(agentCredentials.id, identity.credentialId),
-          eq(agentCredentials.organizationId, identity.organizationId),
-          eq(agentCredentials.agentId, identity.agentId),
-          isNull(agentCredentials.revokedAt),
-          or(
-            isNull(agentCredentials.lastUsedAt),
-            lte(
-              agentCredentials.lastUsedAt,
-              new Date(now.getTime() - AGENT_CREDENTIAL_TOUCH_INTERVAL_MILLISECONDS),
-            ),
-          ),
-        ),
+  try {
+    return await database.db.transaction(async (transaction) => {
+      const locked = await lockAgentCredentialForAuthorization(transaction, candidate, rawToken);
+      if (locked === null) return { status: 'unauthenticated' } as const;
+      const authenticatedAt = await readAgentCredentialDatabaseTime(transaction);
+      if (locked.expiresAt !== null && locked.expiresAt <= authenticatedAt) {
+        return { status: 'unauthenticated' } as const;
+      }
+      const identity = locked.context;
+      await touchLockedAgentCredential(transaction, identity, authenticatedAt);
+      const lockedRate = await lockApprovalStatusRateLimit(transaction, identity, authenticatedAt);
+      const lifecycle = await transaction.execute<{
+        approvalRequestId: string;
+        approvedValidUntil: unknown;
+        authorizationDecisionId: string;
+        authorizationRequestId: string;
+        createdAt: Date;
+        outcome: ApprovalResolutionOutcome | null;
+        pendingExpiresAt: Date;
+        resolvedAt: Date | null;
+      }>(
+        sql`select ${approvalRequests.id} as "approvalRequestId", ${approvalResolutions.approvedValidUntil} as "approvedValidUntil", ${approvalRequests.authorizationDecisionId} as "authorizationDecisionId", ${approvalRequests.authorizationRequestId} as "authorizationRequestId", ${approvalRequests.createdAt} as "createdAt", ${approvalResolutions.outcome} as "outcome", ${approvalRequests.pendingExpiresAt} as "pendingExpiresAt", ${approvalResolutions.resolvedAt} as "resolvedAt" from ${approvalRequests} left join ${approvalResolutions} on ${approvalResolutions.organizationId} = ${identity.organizationId} and ${approvalResolutions.approvalRequestId} = ${approvalRequests.id} where ${approvalRequests.organizationId} = ${identity.organizationId} and ${approvalRequests.environmentId} = ${identity.environmentId} and ${approvalRequests.agentId} = ${identity.agentId} and ${approvalRequests.id} = ${parsedId.data} for share of ${approvalRequests}`,
       );
-    const [row] = await transaction
-      .select({
-        approvalRequestId: approvalRequests.id,
-        approvedValidUntil: approvalResolutions.approvedValidUntil,
-        authorizationDecisionId: approvalRequests.authorizationDecisionId,
-        authorizationRequestId: approvalRequests.authorizationRequestId,
-        createdAt: approvalRequests.createdAt,
-        outcome: approvalResolutions.outcome,
-        pendingExpiresAt: approvalRequests.pendingExpiresAt,
-        resolvedAt: approvalResolutions.resolvedAt,
-      })
-      .from(approvalRequests)
-      .leftJoin(
-        approvalResolutions,
-        and(
-          eq(approvalResolutions.organizationId, identity.organizationId),
-          eq(approvalResolutions.approvalRequestId, approvalRequests.id),
+      const now = await readAgentCredentialDatabaseTime(transaction);
+      if (!(await revalidateLockedAgentCredential(transaction, locked, now))) {
+        throw new ApprovalStatusAuthenticationRollback();
+      }
+      const rate = await finalizeApprovalStatusRateLimit(
+        transaction,
+        identity,
+        rateLimit,
+        lockedRate,
+        now,
+      );
+      if (!rate.allowed) {
+        return { retryAfterSeconds: rate.retryAfterSeconds, status: 'rate_limited' } as const;
+      }
+      await touchLockedAgentCredential(transaction, identity, now);
+      const row = lifecycle.rows[0];
+      if (row === undefined) return { status: 'not_found' } as const;
+      return {
+        response: lifecycleResponse(
+          {
+            ...row,
+            approvedValidUntil:
+              row.approvedValidUntil === null ? null : databaseTimestamp(row.approvedValidUntil),
+            createdAt: databaseTimestamp(row.createdAt),
+            pendingExpiresAt: databaseTimestamp(row.pendingExpiresAt),
+            resolvedAt: row.resolvedAt === null ? null : databaseTimestamp(row.resolvedAt),
+          },
+          now,
         ),
-      )
-      .where(
-        and(
-          eq(approvalRequests.organizationId, identity.organizationId),
-          eq(approvalRequests.environmentId, identity.environmentId),
-          eq(approvalRequests.agentId, identity.agentId),
-          eq(approvalRequests.id, parsedId.data),
-        ),
-      )
-      .limit(1);
-    if (row === undefined) return { status: 'not_found' } as const;
-    return { response: lifecycleResponse(row, now), status: 'found' } as const;
-  });
+        status: 'found',
+      } as const;
+    });
+  } catch (error) {
+    if (error instanceof ApprovalStatusAuthenticationRollback) {
+      return { status: 'unauthenticated' };
+    }
+    throw error;
+  }
 }

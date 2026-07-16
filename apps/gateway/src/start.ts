@@ -34,7 +34,10 @@ async function main(): Promise<void> {
           maximumRequests: config.authorizationRateLimitRequests,
           windowSeconds: config.authorizationRateLimitWindowSeconds,
         },
-        { pendingTtlSeconds: config.approvalPendingTtlSeconds },
+        {
+          allowStartTtlSeconds: config.executionStartTtlSeconds,
+          pendingTtlSeconds: config.approvalPendingTtlSeconds,
+        },
       ),
     checkDatabase: database.check,
     config,

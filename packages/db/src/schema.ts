@@ -493,6 +493,7 @@ export const authorizationDecisions = pgTable(
   'authorization_decisions',
   {
     agentId: uuid('agent_id').notNull(),
+    allowStartValidUntil: timestamp('allow_start_valid_until', { withTimezone: true }),
     decidedAt: timestamp('decided_at', { withTimezone: true }).notNull(),
     defaulted: boolean('defaulted').notNull(),
     effect: authorizationDecisionEffectEnum('effect').notNull(),
@@ -564,6 +565,10 @@ export const authorizationDecisions = pgTable(
     check(
       'authorization_decisions_failure_effect_check',
       sql`(not ${table.systemFailure} or ${table.effect} = 'deny') and (not ${table.defaulted} or (${table.effect} = 'deny' and not ${table.systemFailure}))`,
+    ),
+    check(
+      'authorization_decisions_allow_start_validity_check',
+      sql`(${table.effect} = 'allow' and (${table.allowStartValidUntil} is null or ${table.allowStartValidUntil} > ${table.decidedAt})) or (${table.effect} <> 'allow' and ${table.allowStartValidUntil} is null)`,
     ),
     check(
       'authorization_decisions_reason_code_check',

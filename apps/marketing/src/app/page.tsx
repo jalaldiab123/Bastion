@@ -30,7 +30,7 @@ export default function HomePage() {
           <div className="hero-cinematic__copy">
             <p className="hero-kicker">Enterprise infrastructure for governed AI agents</p>
             <h1>
-              Control every <span>AI agent action.</span>
+              Control every <span>AI agent action routed through Bastion.</span>
             </h1>
             <p className="hero-cinematic__lead">
               Identity, policy, approvals, execution reporting, governed history, and incident

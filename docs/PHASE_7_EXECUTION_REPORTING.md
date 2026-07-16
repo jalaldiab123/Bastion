@@ -21,8 +21,9 @@ Foreign and nonexistent IDs have equivalent safe behavior.
 
 ## Eligibility and lifecycle
 
-An immutable `deny` decision can never start. An `allow` decision must start within the configured
-window, which defaults to 15 minutes and is bounded from one minute to 24 hours. An
+An immutable `deny` decision can never start. A new `allow` decision records the exact end of its
+configured start window, which defaults to 15 minutes and is bounded from one minute to 24 hours.
+Execution eligibility uses that persisted deadline; legacy allow decisions without one fail closed. An
 `approval_required` decision must reference its exact approval request and an approved resolution
 whose validity has not expired at the fresh post-lock PostgreSQL start time. Legacy or incomplete
 approval state fails closed.

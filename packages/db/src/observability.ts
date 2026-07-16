@@ -31,6 +31,11 @@ export type ObservabilitySummary = Readonly<{
     pending: number;
     rejected: number;
   }>;
+  allowLifecycle: Readonly<{
+    availableToStart: number;
+    expiredBeforeStart: number;
+    legacyUnavailable: number;
+  }>;
   asOf: Date;
   authorizationCount: number;
   authorizationToStartMedianMilliseconds: number | null;
@@ -128,7 +133,10 @@ export async function getObservabilitySummary(
         left join ${executionResults} on ${executionResults.organizationId} = ${organizationId} and ${executionResults.executionId} = ${executions.id}
         where ${where}`;
       const summaryResult = await transaction.execute<{
+        allowAvailableCount: string;
         allowCount: string;
+        allowExpiredCount: string;
+        allowLegacyUnavailableCount: string;
         approvalCount: string;
         approvedCount: string;
         approvalWaitMedian: string | null;
@@ -146,6 +154,9 @@ export async function getObservabilitySummary(
       }>(sql`select
             count(*)::text as "totalCount",
             count(*) filter (where ${authorizationDecisions.effect} = 'allow')::text as "allowCount",
+            count(*) filter (where ${authorizationDecisions.effect} = 'allow' and ${executions.id} is null and ${authorizationDecisions.allowStartValidUntil} > ${now})::text as "allowAvailableCount",
+            count(*) filter (where ${authorizationDecisions.effect} = 'allow' and ${executions.id} is null and ${authorizationDecisions.allowStartValidUntil} <= ${now})::text as "allowExpiredCount",
+            count(*) filter (where ${authorizationDecisions.effect} = 'allow' and ${executions.id} is null and ${authorizationDecisions.allowStartValidUntil} is null)::text as "allowLegacyUnavailableCount",
             count(*) filter (where ${authorizationDecisions.effect} = 'deny')::text as "denyCount",
             count(*) filter (where ${authorizationDecisions.effect} = 'approval_required')::text as "approvalCount",
             count(*) filter (where ${approvalResolutions.outcome} = 'approved' and ${approvalResolutions.approvedValidUntil} > ${now})::text as "approvedCount",
@@ -228,6 +239,11 @@ export async function getObservabilitySummary(
       const succeeded = numeric(summary.succeededCount);
       const failed = numeric(summary.failedCount);
       return {
+        allowLifecycle: {
+          availableToStart: numeric(summary.allowAvailableCount),
+          expiredBeforeStart: numeric(summary.allowExpiredCount),
+          legacyUnavailable: numeric(summary.allowLegacyUnavailableCount),
+        },
         approval: {
           approved: numeric(summary.approvedCount),
           expired: numeric(summary.expiredCount),

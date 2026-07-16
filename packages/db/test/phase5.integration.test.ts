@@ -1205,6 +1205,96 @@ describe.sequential('Phase 5 authorization gateway persistence', () => {
     ).resolves.toMatchObject({ retryAfterSeconds: 1, status: 'rate_limited' });
   });
 
+  it('rolls back authorization when a credential expires behind the rate-limit lock', async () => {
+    const tenant = await createTenant('late-expiry-rate-lock');
+    const expiresAt = new Date(Date.now() + 1_500);
+    const expiring = await issueAgentCredential(
+      database,
+      tenant.context,
+      tenant.organizationId,
+      { agentId: tenant.agentId, expiresAt, label: 'Late rate-lock expiry' },
+      `phase5-late-rate-expiry-${randomUUID()}`,
+    );
+    const clock = await database.pool.query<{ now: Date }>('select clock_timestamp() as now');
+    const bucketTime = clock.rows[0]?.now;
+    if (bucketTime === undefined) throw new Error('Rate fixture clock is unavailable');
+    await database.db.insert(agentAuthorizationRateLimits).values({
+      agentId: tenant.agentId,
+      credentialId: expiring.credential.id,
+      organizationId: tenant.organizationId,
+      requestCount: 1,
+      updatedAt: bucketTime,
+      windowStartedAt: bucketTime,
+    });
+    const blocker = await database.pool.connect();
+    try {
+      await blocker.query('begin');
+      await blocker.query(
+        'select credential_id from agent_authorization_rate_limits where organization_id = $1 and credential_id = $2 for update',
+        [tenant.organizationId, expiring.credential.id],
+      );
+      const pending = authorizeAgentAction(
+        database,
+        expiring.rawToken,
+        'phase5-late-expiry-rate-key',
+        requestBody(1),
+        rateLimit,
+      );
+      let waiting = false;
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        const result = await database.pool.query<{ waiting: boolean }>(
+          `select exists (
+             select 1 from pg_stat_activity
+              where datname = current_database()
+                and wait_event_type = 'Lock'
+                and query like '%from "agent_authorization_rate_limits"%for update%'
+           ) as waiting`,
+        );
+        if (result.rows[0]?.waiting === true) {
+          waiting = true;
+          break;
+        }
+        await delay(10);
+      }
+      expect(waiting).toBe(true);
+      for (;;) {
+        const expired = await database.pool.query<{ expired: boolean }>(
+          'select clock_timestamp() >= $1::timestamptz as expired',
+          [expiresAt],
+        );
+        if (expired.rows[0]?.expired === true) break;
+        await delay(10);
+      }
+      await blocker.query('commit');
+      await expect(pending).resolves.toEqual({ status: 'unauthenticated' });
+    } finally {
+      await blocker.query('rollback').catch(() => undefined);
+      blocker.release();
+    }
+    const state = await database.pool.query<{
+      decisions: number;
+      lastUsedAt: Date | null;
+      rateCount: number;
+      rateRequests: number;
+      requests: number;
+    }>(
+      `select
+         (select count(*)::int from authorization_requests where organization_id = $1) as requests,
+         (select count(*)::int from authorization_decisions where organization_id = $1) as decisions,
+         (select count(*)::int from agent_authorization_rate_limits where organization_id = $1 and credential_id = $2) as "rateCount",
+         (select request_count::int from agent_authorization_rate_limits where organization_id = $1 and credential_id = $2) as "rateRequests",
+         (select last_used_at from agent_credentials where organization_id = $1 and id = $2) as "lastUsedAt"`,
+      [tenant.organizationId, expiring.credential.id],
+    );
+    expect(state.rows[0]).toEqual({
+      decisions: 0,
+      lastUsedAt: null,
+      rateCount: 1,
+      rateRequests: 1,
+      requests: 0,
+    });
+  });
+
   it('rolls back reservations on insertion and pre-commit connection failures', async () => {
     const tenant = await createTenant('rollback-faults');
     const insertionKey = 'phase5-insertion-failure';

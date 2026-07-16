@@ -447,6 +447,7 @@ describe('gateway server', () => {
       const response = await server.inject({ headers, method: 'GET', url: '/v1/agent/whoami' });
 
       expect(response.statusCode).toBe(401);
+      expect(response.headers['cache-control']).toBe('no-store');
       expect(response.json()).toMatchObject({ service: 'bastion-gateway', status: 'unauthorized' });
       expect(response.body).not.toContain('credential');
       await server.close();

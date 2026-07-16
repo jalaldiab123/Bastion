@@ -12,7 +12,7 @@ import { SiteHeader } from '../src/components/site-shell.js';
 import { publicDemoEnabled } from '../src/lib/links.js';
 
 const PAGES = [
-  ['home', HomePage, 'Control every AI agent action.'],
+  ['home', HomePage, 'Control every AI agent action routed through Bastion.'],
   ['product', ProductPage, 'A control plane for consequential agent actions.'],
   ['security', SecurityPage, 'Security boundaries designed into the control path.'],
   ['use cases', UseCasesPage, 'Controls that match the consequence of the action.'],

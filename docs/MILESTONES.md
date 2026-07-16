@@ -144,8 +144,8 @@ runtime authentication, strict proposal parsing, durable requests and initial de
 organization/agent-scoped idempotency, coherent policy evidence, fail-closed errors, PostgreSQL rate
 limits, and a minimal safe human decision view. Phase 6 implements Milestone 7's atomic approval
 request creation, bounded review context, tenant-scoped queue, insert-only human resolution, expiry,
-and agent-qualified lifecycle polling. Runtime audit timelines, SDK behavior, execution authority,
-and independently verified execution remain unimplemented. Phase 6.5 separates the private product
+and agent-qualified lifecycle polling. SDK behavior, execution authority, and independently
+verified execution remain unimplemented. Phase 6.5 separates the private product
 and public marketing websites without changing backend authority. Phase 7 adds one bounded,
 credential-authenticated execution start and one terminal agent-reported result per eligible
 decision, tenant-scoped human execution views, separate durable rate limits, and synthetic demo
