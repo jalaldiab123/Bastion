@@ -3,11 +3,11 @@ import { redirect } from 'next/navigation';
 
 import { hasPermission } from '@bastion/auth';
 import {
+  countActiveIncidents,
   listAgents,
   listApprovalRequests,
   listAuthorizationDecisions,
   listGovernedHistory,
-  listIncidents,
   listOrganizationEnvironments,
   listPolicies,
   getObservabilitySummary,
@@ -38,7 +38,7 @@ export default async function OrganizationPage({
     decisions,
     pendingApprovals,
     observability,
-    incidents,
+    activeIncidentCount,
     history,
   ] = await Promise.all([
     listAgents(runtime.database, session, organizationId),
@@ -50,14 +50,8 @@ export default async function OrganizationPage({
       start: overviewRange.start,
       end: overviewRange.end,
     }),
-    listIncidents(runtime.database, session, organizationId, 1),
-    listGovernedHistory(
-      runtime.database,
-      session,
-      organizationId,
-      overviewRange,
-      runtime.config.executionStartTtlSeconds,
-    ),
+    countActiveIncidents(runtime.database, session, organizationId),
+    listGovernedHistory(runtime.database, session, organizationId, overviewRange),
   ]);
   const recentDecisions = decisions.items.slice(0, 5);
   const decisionCounts = {
@@ -67,9 +61,6 @@ export default async function OrganizationPage({
     deny: decisions.items.filter((decision) => decision.effect === 'deny').length,
   } as const;
   const decisionSampleSize = decisions.items.length;
-  const activeIncidentCount = incidents.items.filter(
-    (incident) => incident.status !== 'resolved',
-  ).length;
   const recentHistory = history.items.slice(0, 5);
 
   return (

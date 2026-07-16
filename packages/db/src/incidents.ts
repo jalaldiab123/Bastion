@@ -79,6 +79,24 @@ export type IncidentDetail = IncidentListItem &
     summary: string;
   }>;
 
+export async function countActiveIncidents(
+  database: DatabaseRuntime,
+  context: SessionContext,
+  organizationId: string,
+): Promise<number> {
+  return database.db.transaction(async (transaction) => {
+    await authorizeTenantRead(transaction, context, organizationId, 'incidents:view');
+    const result = await transaction.execute<{ count: string }>(
+      sql`select count(*)::text as "count" from ${incidents} where ${incidents.organizationId} = ${organizationId} and ${incidents.status} in ('open', 'investigating')`,
+    );
+    const value = Number(result.rows[0]?.count ?? 0);
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new Error('Incident count is unavailable');
+    }
+    return value;
+  });
+}
+
 async function lockIncident(
   transaction: TenantTransaction,
   organizationId: string,

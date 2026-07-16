@@ -626,12 +626,12 @@ async function startAgentExecutionInternal(
         return { now, rateLimited: rateLimitedResult(rate) } as const;
       };
       const decisionQuery = await transaction.execute<{
-        decidedAt: unknown;
+        allowStartValidUntil: unknown;
         decisionEffect: 'allow' | 'approval_required' | 'deny';
         decisionId: string;
         requestId: string;
       }>(
-        sql`select ${authorizationDecisions.decidedAt} as "decidedAt", ${authorizationDecisions.effect} as "decisionEffect", ${authorizationDecisions.id} as "decisionId", ${authorizationRequests.id} as "requestId" from ${authorizationDecisions} inner join ${authorizationRequests} on ${authorizationRequests.organizationId} = ${authorizationDecisions.organizationId} and ${authorizationRequests.environmentId} = ${authorizationDecisions.environmentId} and ${authorizationRequests.agentId} = ${authorizationDecisions.agentId} and ${authorizationRequests.id} = ${authorizationDecisions.requestId} where ${authorizationDecisions.organizationId} = ${identity.organizationId} and ${authorizationDecisions.environmentId} = ${identity.environmentId} and ${authorizationDecisions.agentId} = ${identity.agentId} and ${authorizationDecisions.id} = ${request.authorizationDecisionId} for update of ${authorizationDecisions}`,
+        sql`select ${authorizationDecisions.allowStartValidUntil} as "allowStartValidUntil", ${authorizationDecisions.effect} as "decisionEffect", ${authorizationDecisions.id} as "decisionId", ${authorizationRequests.id} as "requestId" from ${authorizationDecisions} inner join ${authorizationRequests} on ${authorizationRequests.organizationId} = ${authorizationDecisions.organizationId} and ${authorizationRequests.environmentId} = ${authorizationDecisions.environmentId} and ${authorizationRequests.agentId} = ${authorizationDecisions.agentId} and ${authorizationRequests.id} = ${authorizationDecisions.requestId} where ${authorizationDecisions.organizationId} = ${identity.organizationId} and ${authorizationDecisions.environmentId} = ${identity.environmentId} and ${authorizationDecisions.agentId} = ${identity.agentId} and ${authorizationDecisions.id} = ${request.authorizationDecisionId} for update of ${authorizationDecisions}`,
       );
       const decision = decisionQuery.rows[0];
       if (decision === undefined) {
@@ -708,8 +708,8 @@ async function startAgentExecutionInternal(
       }
       if (
         decision.decisionEffect === 'allow' &&
-        startedAt.getTime() >
-          databaseTimestamp(decision.decidedAt).getTime() + config.allowStartTtlSeconds * 1_000
+        (decision.allowStartValidUntil === null ||
+          databaseTimestamp(decision.allowStartValidUntil) <= startedAt)
       ) {
         throw new ExecutionIneligibleRollback();
       }

@@ -40,6 +40,11 @@ lifecycle state. It returns no approval context, reviewer data, or execution aut
 returns schema version 1, execution/decision IDs, `status: "started"`, `startedAt`, and
 `idempotentReplay`.
 
+An allow decision is eligible only before the exact start deadline stored with that decision.
+Configuration changes do not reinterpret committed deadlines, and legacy allow decisions without
+a stored deadline fail closed. Approval-required decisions still require the exact currently valid
+approved resolution.
+
 ## Report terminal result
 
 `POST /v1/executions/:executionId/result` requires `application/json` and a body of at most 8 KiB:

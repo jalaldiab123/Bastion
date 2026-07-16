@@ -42,6 +42,8 @@ export type LockedAgentCredential = Readonly<{
   expiresAt: Date | null;
 }>;
 
+class AgentAuthenticationRollback extends Error {}
+
 function credentialExpiration(value: unknown): Date | null {
   if (value === null) return null;
   if (value instanceof Date && Number.isFinite(value.getTime())) return value;
@@ -151,21 +153,78 @@ export async function lockAgentCredentialForAuthorization(
   return lockAgentCredential(transaction, candidate, rawToken);
 }
 
-export async function lockVerifiedAgentCredential(
+export async function readAgentCredentialDatabaseTime(
   transaction: TenantTransaction,
-  candidate: AgentCredentialCandidate,
-  rawToken: string,
+): Promise<Date> {
+  const clock = await transaction.execute<{ now: unknown }>(sql`select clock_timestamp() as "now"`);
+  const now = credentialExpiration(clock.rows[0]?.now);
+  if (now === null) throw new Error('Database clock is unavailable');
+  return now;
+}
+
+export async function revalidateLockedAgentCredential(
+  transaction: TenantTransaction,
+  locked: LockedAgentCredential,
   now: Date,
-): Promise<AgentIdentityContext | null> {
-  const locked = await lockAgentCredential(transaction, candidate, rawToken);
-  if (locked === null || (locked.expiresAt !== null && locked.expiresAt <= now)) return null;
-  return locked.context;
+): Promise<boolean> {
+  const identity = locked.context;
+  const current = await transaction.execute<{
+    agentId: string;
+    credentialId: string;
+    environmentId: string;
+    expiresAt: unknown;
+    organizationId: string;
+  }>(
+    sql`select ${agents.id} as "agentId", ${agentCredentials.id} as "credentialId", ${environments.id} as "environmentId", ${agentCredentials.expiresAt} as "expiresAt", ${organizations.id} as "organizationId" from ${organizations} inner join ${environments} on ${environments.organizationId} = ${organizations.id} and ${environments.id} = ${identity.environmentId} and ${environments.status} = 'active' inner join ${agents} on ${agents.organizationId} = ${organizations.id} and ${agents.environmentId} = ${environments.id} and ${agents.id} = ${identity.agentId} and ${agents.status} = 'active' inner join ${agentCredentials} on ${agentCredentials.organizationId} = ${organizations.id} and ${agentCredentials.agentId} = ${agents.id} and ${agentCredentials.id} = ${identity.credentialId} and ${agentCredentials.revokedAt} is null where ${organizations.id} = ${identity.organizationId} and ${organizations.status} = 'active'`,
+  );
+  const row = current.rows[0];
+  if (
+    row === undefined ||
+    row.agentId !== identity.agentId ||
+    row.credentialId !== identity.credentialId ||
+    row.environmentId !== identity.environmentId ||
+    row.organizationId !== identity.organizationId
+  ) {
+    return false;
+  }
+  const expiresAt = credentialExpiration(row.expiresAt);
+  if (
+    (locked.expiresAt?.getTime() ?? null) !== (expiresAt?.getTime() ?? null) ||
+    (expiresAt !== null && expiresAt <= now)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export async function touchLockedAgentCredential(
+  transaction: TenantTransaction,
+  identity: AgentIdentityContext,
+  now: Date,
+): Promise<void> {
+  await transaction
+    .update(agentCredentials)
+    .set({ lastUsedAt: now })
+    .where(
+      and(
+        eq(agentCredentials.id, identity.credentialId),
+        eq(agentCredentials.organizationId, identity.organizationId),
+        eq(agentCredentials.agentId, identity.agentId),
+        isNull(agentCredentials.revokedAt),
+        or(
+          isNull(agentCredentials.lastUsedAt),
+          lte(
+            agentCredentials.lastUsedAt,
+            new Date(now.getTime() - AGENT_CREDENTIAL_TOUCH_INTERVAL_MILLISECONDS),
+          ),
+        ),
+      ),
+    );
 }
 
 export async function authenticateAgentCredential(
   database: DatabaseRuntime,
   rawToken: string,
-  now: Date = new Date(),
 ): Promise<AgentAuthenticationResult> {
   const parsed = parseAgentCredential(rawToken);
   if (parsed === null) {
@@ -176,36 +235,22 @@ export async function authenticateAgentCredential(
   const candidate = await loadAgentCredentialCandidate(database, rawToken);
   if (candidate === null) return failed('invalid_credential');
 
-  const context = await database.db.transaction(async (transaction) => {
-    const activeCredential = await lockVerifiedAgentCredential(
-      transaction,
-      candidate,
-      rawToken,
-      now,
-    );
-    if (activeCredential === null) return null;
-
-    await transaction
-      .update(agentCredentials)
-      .set({ lastUsedAt: now })
-      .where(
-        and(
-          eq(agentCredentials.id, activeCredential.credentialId),
-          eq(agentCredentials.organizationId, activeCredential.organizationId),
-          eq(agentCredentials.agentId, activeCredential.agentId),
-          isNull(agentCredentials.revokedAt),
-          or(
-            isNull(agentCredentials.lastUsedAt),
-            lte(
-              agentCredentials.lastUsedAt,
-              new Date(now.getTime() - AGENT_CREDENTIAL_TOUCH_INTERVAL_MILLISECONDS),
-            ),
-          ),
-        ),
-      );
-
-    return activeCredential;
-  });
+  let context: AgentIdentityContext | null;
+  try {
+    context = await database.db.transaction(async (transaction) => {
+      const locked = await lockAgentCredential(transaction, candidate, rawToken);
+      if (locked === null) return null;
+      const now = await readAgentCredentialDatabaseTime(transaction);
+      if (!(await revalidateLockedAgentCredential(transaction, locked, now))) {
+        throw new AgentAuthenticationRollback();
+      }
+      await touchLockedAgentCredential(transaction, locked.context, now);
+      return locked.context;
+    });
+  } catch (error) {
+    if (error instanceof AgentAuthenticationRollback) context = null;
+    else throw error;
+  }
 
   return context === null
     ? failed('invalid_credential')

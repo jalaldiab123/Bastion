@@ -34,9 +34,10 @@ List queries apply tenant, time, agent, environment, tool, action, decision, app
 policy, lifecycle, and incident filters in PostgreSQL before a 25-row limit. Pagination uses the
 stable `(received_at, id)` cursor. The default range is seven days and the maximum is 90 days.
 
-Phase 7 did not persist an allow-start deadline. Historical allow expiry is therefore derived from
-the currently deployed `EXECUTION_START_TTL_SECONDS` configuration. This is a documented
-pre-pilot limitation, not a claim that past configuration can be reconstructed.
+Migration `0009` adds an exact allow-start deadline for each new allow decision. History and
+observability use that persisted deadline, so later configuration changes cannot reinterpret the
+decision. Pre-migration allow decisions remain null and are reported as `unavailable`; Bastion does
+not invent a historical deadline for them.
 
 ## Observability
 

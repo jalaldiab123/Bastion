@@ -32,7 +32,6 @@ export default async function HistoryDetailPage({
       session,
       organizationId,
       authorizationRequestId,
-      runtime.config.executionStartTtlSeconds,
     );
   } catch {
     notFound();

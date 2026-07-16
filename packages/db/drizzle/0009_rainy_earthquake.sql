@@ -1,0 +1,2 @@
+ALTER TABLE "authorization_decisions" ADD COLUMN "allow_start_valid_until" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "authorization_decisions" ADD CONSTRAINT "authorization_decisions_allow_start_validity_check" CHECK (("authorization_decisions"."effect" = 'allow' and ("authorization_decisions"."allow_start_valid_until" is null or "authorization_decisions"."allow_start_valid_until" > "authorization_decisions"."decided_at")) or ("authorization_decisions"."effect" <> 'allow' and "authorization_decisions"."allow_start_valid_until" is null));

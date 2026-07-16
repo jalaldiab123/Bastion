@@ -1,6 +1,10 @@
 # Phase 6.5: Two-Website Product Experience
 
-**Status:** Implemented and locally validated
+**Status:** Historical visual checkpoint; implemented and superseded by merged Phase 8.5
+
+This document records the Phase 6.5 scope at the time it was delivered. Later Phase 7 and Phase 8
+backend capabilities and the Phase 8.5 presentation refresh supersede its capability and visual
+status statements; its security separation and two-website decision remain in force.
 
 ## Scope
 
@@ -51,8 +55,9 @@ or private application source trees. The site reads no customer identifiers or p
 configuration. Its only custom environment value is the public customer-login URL, constrained to
 the local or intended production application origin.
 
-Marketing claims distinguish implemented capabilities from upcoming execution reporting, SDKs,
-integrations, governed timelines, analytics, investigation, and export workflows. The site claims no
+At this checkpoint, marketing claims distinguished implemented capabilities from then-upcoming
+execution reporting, governed timelines, analytics, and investigation. Those capabilities were
+subsequently added in Phases 7 and 8; SDKs, integrations, and export workflows remain future work. The site claims no
 certification, compliance, penetration testing, production readiness, or uptime guarantee. The
 contact interface is local-only and persists or transmits no lead data.
 
@@ -81,5 +86,6 @@ PostgreSQL state. There is no automatic destructive reset.
 - No production backend contract or database schema changes.
 - No migration.
 - No execution token, permit, execution record, report, or tool invocation.
-- No SDK, telemetry analytics, agent-action history, or Phase 7 implementation.
+- At this historical checkpoint, no SDK, telemetry analytics, agent-action history, or Phase 7
+  implementation was present.
 - No external CRM, email, lead database, deployment, or production domain configuration.

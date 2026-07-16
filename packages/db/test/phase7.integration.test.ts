@@ -298,6 +298,7 @@ describe.sequential('Phase 7 execution reporting integration', () => {
   async function createDecision(
     effect: 'allow' | 'approval_required' | 'deny',
     options: Readonly<{
+      allowStartValidUntil?: Date | null;
       approvedUntil?: Date;
       decidedAt?: Date;
       organization?: 'other' | 'primary';
@@ -342,6 +343,12 @@ describe.sequential('Phase 7 execution reporting integration', () => {
     });
     await database.db.insert(authorizationDecisions).values({
       agentId: scope.agentId,
+      allowStartValidUntil:
+        effect === 'allow'
+          ? options.allowStartValidUntil === undefined
+            ? new Date(decidedAt.getTime() + startConfig.allowStartTtlSeconds * 1_000)
+            : options.allowStartValidUntil
+          : null,
       decidedAt,
       defaulted: effect === 'deny',
       effect,
@@ -1072,8 +1079,11 @@ describe.sequential('Phase 7 execution reporting integration', () => {
       .where(eq(agentExecutionWriteRateLimits.credentialId, rotatedCredential.credentialId));
     const clock = await database.pool.query<{ now: Date }>('select clock_timestamp() as now');
     const decidedAt = new Date((clock.rows[0]?.now.getTime() ?? 0) - 59_000);
-    const decision = await createDecision('allow', { decidedAt });
     const deadline = new Date(decidedAt.getTime() + 60_000);
+    const decision = await createDecision('allow', {
+      allowStartValidUntil: deadline,
+      decidedAt,
+    });
     const blocker = await database.pool.connect();
     try {
       await blocker.query('begin');
@@ -1108,6 +1118,56 @@ describe.sequential('Phase 7 execution reporting integration', () => {
       await blocker.query('rollback').catch(() => undefined);
       blocker.release();
     }
+  });
+
+  it('uses the stored allow deadline even when runtime configuration changes', async () => {
+    const clock = await database.pool.query<{ now: Date }>('select clock_timestamp() as now');
+    const current = clock.rows[0]?.now;
+    if (current === undefined) throw new Error('Stored deadline fixture clock is unavailable');
+    const expired = await createDecision('allow', {
+      allowStartValidUntil: new Date(current.getTime() - 1),
+      decidedAt: new Date(current.getTime() - 30_000),
+    });
+    await expect(
+      startAgentExecution(
+        database,
+        credential.rawToken,
+        `phase7-stored-expired-${randomUUID()}`,
+        startBody(expired.decisionId),
+        rateLimit,
+        { allowStartTtlSeconds: 86_400 },
+      ),
+    ).resolves.toEqual({ status: 'ineligible' });
+
+    const available = await createDecision('allow', {
+      allowStartValidUntil: new Date(current.getTime() + 60_000),
+      decidedAt: new Date(current.getTime() - 30_000),
+    });
+    await expect(
+      startAgentExecution(
+        database,
+        credential.rawToken,
+        `phase7-stored-available-${randomUUID()}`,
+        startBody(available.decisionId),
+        rateLimit,
+        { allowStartTtlSeconds: 60 },
+      ),
+    ).resolves.toMatchObject({ status: 'started' });
+
+    const legacy = await createDecision('allow', {
+      allowStartValidUntil: null,
+      decidedAt: current,
+    });
+    await expect(
+      startAgentExecution(
+        database,
+        credential.rawToken,
+        `phase7-stored-legacy-${randomUUID()}`,
+        startBody(legacy.decisionId),
+        rateLimit,
+        { allowStartTtlSeconds: 86_400 },
+      ),
+    ).resolves.toEqual({ status: 'ineligible' });
   });
 
   it('serializes start-first and approval-first resolution races coherently', async () => {

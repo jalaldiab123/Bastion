@@ -580,11 +580,14 @@ export async function seedDevelopmentDemoWorkspace(
           ruleKey: decision.ruleKey,
         },
       ];
+      const decidedAt = new Date(receivedAt.getTime() + 42);
       await transaction
         .insert(authorizationDecisions)
         .values({
           agentId: identity.agentId,
-          decidedAt: new Date(receivedAt.getTime() + 42),
+          allowStartValidUntil:
+            decision.effect === 'allow' ? new Date(decidedAt.getTime() + 15 * 60_000) : null,
+          decidedAt,
           defaulted: false,
           effect: decision.effect,
           engineVersion: POLICY_ENGINE_VERSION,
@@ -602,7 +605,11 @@ export async function seedDevelopmentDemoWorkspace(
           systemFailure: false,
         })
         .onConflictDoUpdate({
-          set: { decidedAt: new Date(receivedAt.getTime() + 42) },
+          set: {
+            allowStartValidUntil:
+              decision.effect === 'allow' ? new Date(decidedAt.getTime() + 15 * 60_000) : null,
+            decidedAt,
+          },
           target: authorizationDecisions.id,
         });
 

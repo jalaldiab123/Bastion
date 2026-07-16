@@ -40,13 +40,7 @@ export default async function HistoryPage({
   const query = await searchParams;
   const filters = parseHistoryFilters(query);
   const [history, agents, environments, policies] = await Promise.all([
-    listGovernedHistory(
-      runtime.database,
-      session,
-      organizationId,
-      filters,
-      runtime.config.executionStartTtlSeconds,
-    ),
+    listGovernedHistory(runtime.database, session, organizationId, filters),
     listAgents(runtime.database, session, organizationId),
     listOrganizationEnvironments(runtime.database, session, organizationId),
     listPolicies(runtime.database, session, organizationId),

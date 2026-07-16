@@ -64,6 +64,13 @@
       "when": 1784141153118,
       "tag": "0008_lively_amazoness",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1784203703838,
+      "tag": "0009_rainy_earthquake",
+      "breakpoints": true
     }
   ]
 }

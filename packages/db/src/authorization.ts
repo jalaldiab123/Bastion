@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 
-import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import {
   evaluatePolicyVersions,
@@ -22,16 +22,18 @@ import {
 } from '@bastion/shared';
 
 import {
-  AGENT_CREDENTIAL_TOUCH_INTERVAL_MILLISECONDS,
   lockAgentCredentialForAuthorization,
   loadAgentCredentialCandidate,
+  readAgentCredentialDatabaseTime,
+  revalidateLockedAgentCredential,
+  touchLockedAgentCredential,
+  type AgentIdentityContext,
 } from './agent-authentication.js';
 import { createApprovalRequestForDecision, loadApprovalSummaryForDecision } from './approvals.js';
 import { enforceTelemetryDataControls, TelemetryDataControlRejected } from './data-controls.js';
 import type { DatabaseRuntime } from './index.js';
 import {
   agentAuthorizationRateLimits,
-  agentCredentials,
   authorizationDecisions,
   authorizationRequests,
   policies,
@@ -64,7 +66,23 @@ type AuthorizationTestHooks = Readonly<{
   beforeApprovalInsert?: () => Promise<void> | void;
 }>;
 
-export type ApprovalCreationConfig = Readonly<{ pendingTtlSeconds: number }>;
+export type ApprovalCreationConfig = Readonly<{
+  allowStartTtlSeconds?: number;
+  pendingTtlSeconds: number;
+}>;
+
+type LockedAuthorizationRateLimit = Readonly<{
+  created: boolean;
+  requestCount: number;
+  windowStartedAt: Date;
+}>;
+
+class AuthorizationAuthenticationRollback extends Error {}
+class AuthorizationRateLimitRollback extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super('Authorization rate limit reached');
+  }
+}
 
 export type AuthorizationOperationResult =
   | Readonly<{ status: 'conflict' }>
@@ -224,15 +242,11 @@ function databaseTimestamp(value: unknown): Date {
   throw new Error('Database clock is unavailable');
 }
 
-async function consumeRateLimit(
+async function lockAuthorizationRateLimit(
   transaction: TenantTransaction,
-  identity: Readonly<{ agentId: string; credentialId: string; organizationId: string }>,
-  config: AuthorizationRateLimitConfig,
-): Promise<Readonly<{ allowed: true } | { allowed: false; retryAfterSeconds: number }>> {
-  const initialClock = await transaction.execute<{ now: unknown }>(
-    sql`select clock_timestamp() as "now"`,
-  );
-  const initialNow = databaseTimestamp(initialClock.rows[0]?.now);
+  identity: AgentIdentityContext,
+  initialNow: Date,
+): Promise<LockedAuthorizationRateLimit> {
   const created = await transaction
     .insert(agentAuthorizationRateLimits)
     .values({
@@ -245,19 +259,42 @@ async function consumeRateLimit(
     })
     .onConflictDoNothing()
     .returning({ credentialId: agentAuthorizationRateLimits.credentialId });
-  if (created.length === 1) return { allowed: true };
+  if (created.length === 1) {
+    return { created: true, requestCount: 1, windowStartedAt: initialNow };
+  }
   const bucket = await transaction.execute<{ requestCount: number; windowStartedAt: unknown }>(
     sql`select ${agentAuthorizationRateLimits.requestCount} as "requestCount", ${agentAuthorizationRateLimits.windowStartedAt} as "windowStartedAt" from ${agentAuthorizationRateLimits} where ${agentAuthorizationRateLimits.organizationId} = ${identity.organizationId} and ${agentAuthorizationRateLimits.agentId} = ${identity.agentId} and ${agentAuthorizationRateLimits.credentialId} = ${identity.credentialId} for update`,
   );
   const current = bucket.rows[0];
   if (current === undefined) throw new Error('Rate-limit bucket is unavailable');
-  const lockedClock = await transaction.execute<{ now: unknown }>(
-    sql`select clock_timestamp() as "now"`,
-  );
-  const now = databaseTimestamp(lockedClock.rows[0]?.now);
+  return {
+    created: false,
+    requestCount: current.requestCount,
+    windowStartedAt: databaseTimestamp(current.windowStartedAt),
+  };
+}
+
+async function finalizeAuthorizationRateLimit(
+  transaction: TenantTransaction,
+  identity: AgentIdentityContext,
+  config: AuthorizationRateLimitConfig,
+  locked: LockedAuthorizationRateLimit,
+  now: Date,
+): Promise<Readonly<{ allowed: true } | { allowed: false; retryAfterSeconds: number }>> {
   const windowMilliseconds = config.windowSeconds * 1_000;
-  const windowStartedAt = databaseTimestamp(current.windowStartedAt);
-  const windowEndsAt = windowStartedAt.getTime() + windowMilliseconds;
+  const windowEndsAt = locked.windowStartedAt.getTime() + windowMilliseconds;
+  if (locked.created) {
+    await transaction
+      .update(agentAuthorizationRateLimits)
+      .set({ requestCount: 1, updatedAt: now, windowStartedAt: now })
+      .where(
+        and(
+          eq(agentAuthorizationRateLimits.organizationId, identity.organizationId),
+          eq(agentAuthorizationRateLimits.credentialId, identity.credentialId),
+        ),
+      );
+    return { allowed: true };
+  }
   if (now.getTime() >= windowEndsAt) {
     await transaction
       .update(agentAuthorizationRateLimits)
@@ -270,7 +307,7 @@ async function consumeRateLimit(
       );
     return { allowed: true };
   }
-  if (current.requestCount >= config.maximumRequests) {
+  if (locked.requestCount >= config.maximumRequests) {
     return {
       allowed: false,
       retryAfterSeconds: Math.max(1, Math.ceil((windowEndsAt - now.getTime()) / 1_000)),
@@ -278,7 +315,7 @@ async function consumeRateLimit(
   }
   await transaction
     .update(agentAuthorizationRateLimits)
-    .set({ requestCount: current.requestCount + 1, updatedAt: now })
+    .set({ requestCount: locked.requestCount + 1, updatedAt: now })
     .where(
       and(
         eq(agentAuthorizationRateLimits.organizationId, identity.organizationId),
@@ -468,6 +505,7 @@ async function authorizeAgentActionInternal(
   approvalConfig: ApprovalCreationConfig,
   testHooks: AuthorizationTestHooks = {},
 ): Promise<AuthorizationOperationResult> {
+  const allowStartTtlSeconds = approvalConfig.allowStartTtlSeconds ?? 900;
   if (
     !Number.isInteger(rateLimit.maximumRequests) ||
     rateLimit.maximumRequests < 1 ||
@@ -478,6 +516,9 @@ async function authorizeAgentActionInternal(
     !Number.isInteger(approvalConfig.pendingTtlSeconds) ||
     approvalConfig.pendingTtlSeconds < 300 ||
     approvalConfig.pendingTtlSeconds > 604_800 ||
+    !Number.isInteger(allowStartTtlSeconds) ||
+    allowStartTtlSeconds < 60 ||
+    allowStartTtlSeconds > 86_400 ||
     idempotencyKey.length < 16 ||
     idempotencyKey.length > 128 ||
     !/^[A-Za-z0-9._:-]+$/u.test(idempotencyKey)
@@ -490,115 +531,43 @@ async function authorizeAgentActionInternal(
   if (candidate === null) return { status: 'unauthenticated' };
   const idempotencyKeyHash = sha256(idempotencyKey);
 
-  return database.db.transaction(async (transaction) => {
-    const lockedCredential = await lockAgentCredentialForAuthorization(
-      transaction,
-      candidate,
-      rawToken,
-    );
-    if (lockedCredential === null) return { status: 'unauthenticated' } as const;
-    const clock = await transaction.execute<{ now: unknown }>(
-      sql`select clock_timestamp() as "now"`,
-    );
-    const now = databaseTimestamp(clock.rows[0]?.now);
-    if (lockedCredential.expiresAt !== null && lockedCredential.expiresAt <= now) {
-      return { status: 'unauthenticated' } as const;
-    }
-    const identity = lockedCredential.context;
-    await transaction
-      .update(agentCredentials)
-      .set({ lastUsedAt: now })
-      .where(
-        and(
-          eq(agentCredentials.id, identity.credentialId),
-          eq(agentCredentials.organizationId, identity.organizationId),
-          eq(agentCredentials.agentId, identity.agentId),
-          isNull(agentCredentials.revokedAt),
-          or(
-            isNull(agentCredentials.lastUsedAt),
-            lte(
-              agentCredentials.lastUsedAt,
-              new Date(now.getTime() - AGENT_CREDENTIAL_TOUCH_INTERVAL_MILLISECONDS),
-            ),
-          ),
-        ),
+  try {
+    return await database.db.transaction(async (transaction) => {
+      const lockedCredential = await lockAgentCredentialForAuthorization(
+        transaction,
+        candidate,
+        rawToken,
       );
-    const requestHash = authorizationRequestHash(request, identity);
-    const attributesHash = authorizationAttributesHash(request.attributes);
-    const [committedReplay] = await transaction
-      .select({ id: authorizationRequests.id, requestHash: authorizationRequests.requestHash })
-      .from(authorizationRequests)
-      .where(
-        and(
-          eq(authorizationRequests.organizationId, identity.organizationId),
-          eq(authorizationRequests.agentId, identity.agentId),
-          eq(authorizationRequests.idempotencyKeyHash, idempotencyKeyHash),
-        ),
-      )
-      .limit(1);
-    if (committedReplay !== undefined) {
-      const rate = await consumeRateLimit(transaction, identity, rateLimit);
-      if (!rate.allowed) {
-        return { retryAfterSeconds: rate.retryAfterSeconds, status: 'rate_limited' } as const;
+      if (lockedCredential === null) return { status: 'unauthenticated' } as const;
+      const authenticatedAt = await readAgentCredentialDatabaseTime(transaction);
+      if (lockedCredential.expiresAt !== null && lockedCredential.expiresAt <= authenticatedAt) {
+        return { status: 'unauthenticated' } as const;
       }
-      if (!sameHash(committedReplay.requestHash, requestHash))
-        return { status: 'conflict' } as const;
-      const decision = await loadStoredDecision(
-        transaction,
-        identity.organizationId,
-        identity.agentId,
-        committedReplay.id,
-      );
-      const approval =
-        decision.effect === 'approval_required'
-          ? await loadApprovalSummaryForDecision(
-              transaction,
-              identity.organizationId,
-              identity.agentId,
-              decision.decisionId,
-            )
-          : undefined;
-      return { response: responseFromStored(decision, true, approval), status: 'decided' } as const;
-    }
-    try {
-      await enforceTelemetryDataControls(
-        transaction,
-        identity.organizationId,
-        identity.environmentId,
-        request.approvalContext === undefined ? {} : { approvalContext: request.approvalContext },
-      );
-    } catch (error) {
-      if (error instanceof TelemetryDataControlRejected)
-        return { status: 'invalid_request' } as const;
-      throw error;
-    }
-    const rate = await consumeRateLimit(transaction, identity, rateLimit);
-    if (!rate.allowed) {
-      return { retryAfterSeconds: rate.retryAfterSeconds, status: 'rate_limited' } as const;
-    }
-    const requestId = randomUUID();
-    const inserted = await transaction
-      .insert(authorizationRequests)
-      .values({
-        action: request.action,
-        agentId: identity.agentId,
-        attributesHash,
-        credentialId: identity.credentialId,
-        environmentId: identity.environmentId,
-        id: requestId,
-        idempotencyKeyHash,
-        organizationId: identity.organizationId,
-        receivedAt: now,
-        requestHash,
-        resourceType: request.resourceType ?? null,
-        schemaVersion: 1,
-        tool: request.tool,
-      })
-      .onConflictDoNothing()
-      .returning({ id: authorizationRequests.id });
+      const identity = lockedCredential.context;
+      await touchLockedAgentCredential(transaction, identity, authenticatedAt);
 
-    if (inserted.length === 0) {
-      const [existing] = await transaction
+      const finalizeIdentity = async (lockedRate?: LockedAuthorizationRateLimit) => {
+        const now = await readAgentCredentialDatabaseTime(transaction);
+        if (!(await revalidateLockedAgentCredential(transaction, lockedCredential, now))) {
+          throw new AuthorizationAuthenticationRollback();
+        }
+        await touchLockedAgentCredential(transaction, identity, now);
+        if (lockedRate !== undefined) {
+          const rate = await finalizeAuthorizationRateLimit(
+            transaction,
+            identity,
+            rateLimit,
+            lockedRate,
+            now,
+          );
+          if (!rate.allowed) throw new AuthorizationRateLimitRollback(rate.retryAfterSeconds);
+        }
+        return now;
+      };
+
+      const requestHash = authorizationRequestHash(request, identity);
+      const attributesHash = authorizationAttributesHash(request.attributes);
+      const [committedReplay] = await transaction
         .select({ id: authorizationRequests.id, requestHash: authorizationRequests.requestHash })
         .from(authorizationRequests)
         .where(
@@ -609,96 +578,195 @@ async function authorizeAgentActionInternal(
           ),
         )
         .limit(1);
-      if (existing === undefined) throw new Error('Idempotency reservation is unavailable');
-      if (!sameHash(existing.requestHash, requestHash)) return { status: 'conflict' } as const;
-      const decision = await loadStoredDecision(
+      if (committedReplay !== undefined) {
+        const lockedRate = await lockAuthorizationRateLimit(transaction, identity, authenticatedAt);
+        const decision = await loadStoredDecision(
+          transaction,
+          identity.organizationId,
+          identity.agentId,
+          committedReplay.id,
+        );
+        const approval =
+          decision.effect === 'approval_required'
+            ? await loadApprovalSummaryForDecision(
+                transaction,
+                identity.organizationId,
+                identity.agentId,
+                decision.decisionId,
+              )
+            : undefined;
+        await finalizeIdentity(lockedRate);
+        if (!sameHash(committedReplay.requestHash, requestHash)) {
+          return { status: 'conflict' } as const;
+        }
+        return {
+          response: responseFromStored(decision, true, approval),
+          status: 'decided',
+        } as const;
+      }
+
+      try {
+        await enforceTelemetryDataControls(
+          transaction,
+          identity.organizationId,
+          identity.environmentId,
+          request.approvalContext === undefined ? {} : { approvalContext: request.approvalContext },
+        );
+      } catch (error) {
+        if (error instanceof TelemetryDataControlRejected) {
+          await finalizeIdentity();
+          return { status: 'invalid_request' } as const;
+        }
+        throw error;
+      }
+
+      const lockedRate = await lockAuthorizationRateLimit(transaction, identity, authenticatedAt);
+      const requestId = randomUUID();
+      const inserted = await transaction
+        .insert(authorizationRequests)
+        .values({
+          action: request.action,
+          agentId: identity.agentId,
+          attributesHash,
+          credentialId: identity.credentialId,
+          environmentId: identity.environmentId,
+          id: requestId,
+          idempotencyKeyHash,
+          organizationId: identity.organizationId,
+          receivedAt: authenticatedAt,
+          requestHash,
+          resourceType: request.resourceType ?? null,
+          schemaVersion: 1,
+          tool: request.tool,
+        })
+        .onConflictDoNothing()
+        .returning({ id: authorizationRequests.id });
+
+      if (inserted.length === 0) {
+        const [existing] = await transaction
+          .select({ id: authorizationRequests.id, requestHash: authorizationRequests.requestHash })
+          .from(authorizationRequests)
+          .where(
+            and(
+              eq(authorizationRequests.organizationId, identity.organizationId),
+              eq(authorizationRequests.agentId, identity.agentId),
+              eq(authorizationRequests.idempotencyKeyHash, idempotencyKeyHash),
+            ),
+          )
+          .limit(1);
+        if (existing === undefined) throw new Error('Idempotency reservation is unavailable');
+        const decision = await loadStoredDecision(
+          transaction,
+          identity.organizationId,
+          identity.agentId,
+          existing.id,
+        );
+        const approval =
+          decision.effect === 'approval_required'
+            ? await loadApprovalSummaryForDecision(
+                transaction,
+                identity.organizationId,
+                identity.agentId,
+                decision.decisionId,
+              )
+            : undefined;
+        await finalizeIdentity(lockedRate);
+        if (!sameHash(existing.requestHash, requestHash)) return { status: 'conflict' } as const;
+        return {
+          response: responseFromStored(decision, true, approval),
+          status: 'decided',
+        } as const;
+      }
+      await testHooks.afterRequestReserved?.();
+
+      const rows = await loadActivePolicies(
         transaction,
         identity.organizationId,
-        identity.agentId,
-        existing.id,
+        identity.environmentId,
       );
-      const approval =
-        decision.effect === 'approval_required'
-          ? await loadApprovalSummaryForDecision(
-              transaction,
-              identity.organizationId,
-              identity.agentId,
-              decision.decisionId,
-            )
-          : undefined;
-      return { response: responseFromStored(decision, true, approval), status: 'decided' } as const;
-    }
-    await testHooks.afterRequestReserved?.();
-
-    const rows = await loadActivePolicies(
-      transaction,
-      identity.organizationId,
-      identity.environmentId,
-    );
-    const startedAt = process.hrtime.bigint();
-    const evaluated = evaluateSnapshot(rows, request, identity);
-    const duration = Number((process.hrtime.bigint() - startedAt) / 1_000n);
-    const evaluationDurationMicroseconds = Math.max(0, Math.min(2_147_483_647, duration));
-    const snapshotHash = authorizationPolicySnapshotHash(evaluated.snapshot);
-    const decisionId = randomUUID();
-    const decisionClock = await transaction.execute<{ now: unknown }>(
-      sql`select clock_timestamp() as "now"`,
-    );
-    const decidedAt = databaseTimestamp(decisionClock.rows[0]?.now);
-    await transaction.insert(authorizationDecisions).values({
-      agentId: identity.agentId,
-      decidedAt,
-      defaulted: evaluated.evaluation.defaulted,
-      effect: evaluated.evaluation.effect,
-      engineVersion: evaluated.evaluation.engineVersion,
-      environmentId: identity.environmentId,
-      evaluatedPolicyCount: evaluated.snapshot.length,
-      evaluationDurationMicroseconds,
-      id: decisionId,
-      matchedRuleCount: evaluated.matchedRules.length,
-      matchedRules: evaluated.matchedRules,
-      organizationId: identity.organizationId,
-      policySnapshot: evaluated.snapshot,
-      policySnapshotHash: snapshotHash,
-      reasonCode: evaluated.evaluation.reasonCode,
-      requestId,
-      systemFailure: evaluated.systemFailure,
-    });
-    let approval: AuthorizationDecisionResponse['approval'];
-    if (evaluated.evaluation.effect === 'approval_required') {
-      await testHooks.beforeApprovalInsert?.();
-      approval = await createApprovalRequestForDecision(transaction, {
+      const startedAt = process.hrtime.bigint();
+      const evaluated = evaluateSnapshot(rows, request, identity);
+      const duration = Number((process.hrtime.bigint() - startedAt) / 1_000n);
+      const evaluationDurationMicroseconds = Math.max(0, Math.min(2_147_483_647, duration));
+      const snapshotHash = authorizationPolicySnapshotHash(evaluated.snapshot);
+      const decisionId = randomUUID();
+      const decidedAt = await finalizeIdentity(lockedRate);
+      await transaction
+        .update(authorizationRequests)
+        .set({ receivedAt: decidedAt })
+        .where(
+          and(
+            eq(authorizationRequests.organizationId, identity.organizationId),
+            eq(authorizationRequests.id, requestId),
+          ),
+        );
+      await transaction.insert(authorizationDecisions).values({
         agentId: identity.agentId,
-        approvalContext: request.approvalContext,
-        authorizationDecisionId: decisionId,
-        authorizationRequestId: requestId,
-        createdAt: decidedAt,
+        allowStartValidUntil:
+          evaluated.evaluation.effect === 'allow'
+            ? new Date(decidedAt.getTime() + allowStartTtlSeconds * 1_000)
+            : null,
+        decidedAt,
+        defaulted: evaluated.evaluation.defaulted,
+        effect: evaluated.evaluation.effect,
+        engineVersion: evaluated.evaluation.engineVersion,
         environmentId: identity.environmentId,
+        evaluatedPolicyCount: evaluated.snapshot.length,
+        evaluationDurationMicroseconds,
+        id: decisionId,
+        matchedRuleCount: evaluated.matchedRules.length,
+        matchedRules: evaluated.matchedRules,
         organizationId: identity.organizationId,
-        pendingTtlSeconds: approvalConfig.pendingTtlSeconds,
+        policySnapshot: evaluated.snapshot,
+        policySnapshotHash: snapshotHash,
+        reasonCode: evaluated.evaluation.reasonCode,
+        requestId,
+        systemFailure: evaluated.systemFailure,
       });
+      let approval: AuthorizationDecisionResponse['approval'];
+      if (evaluated.evaluation.effect === 'approval_required') {
+        await testHooks.beforeApprovalInsert?.();
+        approval = await createApprovalRequestForDecision(transaction, {
+          agentId: identity.agentId,
+          approvalContext: request.approvalContext,
+          authorizationDecisionId: decisionId,
+          authorizationRequestId: requestId,
+          createdAt: decidedAt,
+          environmentId: identity.environmentId,
+          organizationId: identity.organizationId,
+          pendingTtlSeconds: approvalConfig.pendingTtlSeconds,
+        });
+      }
+      await testHooks.beforeCommit?.();
+      return {
+        response: responseFromStored(
+          {
+            decidedAt,
+            decisionId,
+            defaulted: evaluated.evaluation.defaulted,
+            effect: evaluated.evaluation.effect,
+            engineVersion: evaluated.evaluation.engineVersion,
+            matchedRules: evaluated.matchedRules,
+            policySnapshotHash: snapshotHash,
+            reasonCode: evaluated.evaluation.reasonCode,
+            requestId,
+            systemFailure: evaluated.systemFailure,
+          },
+          false,
+          approval,
+        ),
+        status: 'decided',
+      } as const;
+    });
+  } catch (error) {
+    if (error instanceof AuthorizationAuthenticationRollback) {
+      return { status: 'unauthenticated' };
     }
-    await testHooks.beforeCommit?.();
-    return {
-      response: responseFromStored(
-        {
-          decidedAt,
-          decisionId,
-          defaulted: evaluated.evaluation.defaulted,
-          effect: evaluated.evaluation.effect,
-          engineVersion: evaluated.evaluation.engineVersion,
-          matchedRules: evaluated.matchedRules,
-          policySnapshotHash: snapshotHash,
-          reasonCode: evaluated.evaluation.reasonCode,
-          requestId,
-          systemFailure: evaluated.systemFailure,
-        },
-        false,
-        approval,
-      ),
-      status: 'decided',
-    } as const;
-  });
+    if (error instanceof AuthorizationRateLimitRollback) {
+      return { retryAfterSeconds: error.retryAfterSeconds, status: 'rate_limited' };
+    }
+    throw error;
+  }
 }
 
 export function authorizeAgentAction(

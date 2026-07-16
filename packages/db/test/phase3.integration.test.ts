@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { and, count, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -295,7 +296,7 @@ describe.sequential('Phase 3 agent identity foundation', () => {
       await listAgentCredentials(database, tenant.context, tenant.organizationId, agentId),
     ).toEqual([issued.credential]);
 
-    const authenticated = await authenticateAgentCredential(database, issued.rawToken, now);
+    const authenticated = await authenticateAgentCredential(database, issued.rawToken);
     expect(authenticated).toMatchObject({
       authenticated: true,
       context: {
@@ -309,22 +310,20 @@ describe.sequential('Phase 3 agent identity foundation', () => {
       .select({ lastUsedAt: agentCredentials.lastUsedAt })
       .from(agentCredentials)
       .where(eq(agentCredentials.id, issued.credential.id));
-    expect(firstUse?.lastUsedAt).toEqual(now);
+    expect(firstUse?.lastUsedAt).toBeInstanceOf(Date);
 
-    await authenticateAgentCredential(database, issued.rawToken, new Date(now.getTime() + 60_000));
+    await authenticateAgentCredential(database, issued.rawToken);
     const [throttled] = await database.db
       .select({ lastUsedAt: agentCredentials.lastUsedAt })
       .from(agentCredentials)
       .where(eq(agentCredentials.id, issued.credential.id));
-    expect(throttled?.lastUsedAt).toEqual(now);
+    expect(throttled?.lastUsedAt).toEqual(firstUse?.lastUsedAt);
 
     const tokenParts = issued.rawToken.split('.');
     const secret = tokenParts[2] ?? '';
     const alteredFirstCharacter = secret.startsWith('a') ? 'b' : 'a';
     const invalidToken = `${tokenParts[0]}.${tokenParts[1]}.${alteredFirstCharacter}${secret.slice(1)}`;
-    await expect(
-      authenticateAgentCredential(database, invalidToken, new Date(now.getTime() + 360_000)),
-    ).resolves.toMatchObject({
+    await expect(authenticateAgentCredential(database, invalidToken)).resolves.toMatchObject({
       authenticated: false,
       reason: 'invalid_credential',
     });
@@ -332,22 +331,26 @@ describe.sequential('Phase 3 agent identity foundation', () => {
       .select({ lastUsedAt: agentCredentials.lastUsedAt })
       .from(agentCredentials)
       .where(eq(agentCredentials.id, issued.credential.id));
-    expect(failedUse?.lastUsedAt).toEqual(now);
+    expect(failedUse?.lastUsedAt).toEqual(firstUse?.lastUsedAt);
 
-    await authenticateAgentCredential(database, issued.rawToken, new Date(now.getTime() + 360_000));
+    const staleLastUsedAt = new Date(Date.now() - 360_000);
+    await database.db
+      .update(agentCredentials)
+      .set({ lastUsedAt: staleLastUsedAt })
+      .where(eq(agentCredentials.id, issued.credential.id));
+    await authenticateAgentCredential(database, issued.rawToken);
     const [touched] = await database.db
       .select({ lastUsedAt: agentCredentials.lastUsedAt })
       .from(agentCredentials)
       .where(eq(agentCredentials.id, issued.credential.id));
-    expect(touched?.lastUsedAt).toEqual(new Date(now.getTime() + 360_000));
+    expect(touched?.lastUsedAt).not.toBeNull();
+    expect(touched?.lastUsedAt?.getTime()).toBeGreaterThan(staleLastUsedAt.getTime());
 
     const nonexistent = issueAgentCredentialToken();
-    await expect(authenticateAgentCredential(database, nonexistent.rawToken, now)).resolves.toEqual(
-      {
-        authenticated: false,
-        reason: 'invalid_credential',
-      },
-    );
+    await expect(authenticateAgentCredential(database, nonexistent.rawToken)).resolves.toEqual({
+      authenticated: false,
+      reason: 'invalid_credential',
+    });
   });
 
   it('rechecks the locked verifier and handles concurrent first use without lock upgrades', async () => {
@@ -369,7 +372,7 @@ describe.sequential('Phase 3 agent identity foundation', () => {
       await blocker.query('select id from organizations where id = $1 for update', [
         tenant.organizationId,
       ]);
-      const authentication = authenticateAgentCredential(database, issued.rawToken, now);
+      const authentication = authenticateAgentCredential(database, issued.rawToken);
 
       let blocked = false;
       for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -411,11 +414,81 @@ describe.sequential('Phase 3 agent identity foundation', () => {
       now,
     );
     const results = await Promise.all(
-      Array.from({ length: 4 }, () =>
-        authenticateAgentCredential(database, concurrent.rawToken, now),
-      ),
+      Array.from({ length: 4 }, () => authenticateAgentCredential(database, concurrent.rawToken)),
     );
     expect(results.every((result) => result.authenticated)).toBe(true);
+  });
+
+  it('rejects a whoami credential that expires while waiting for the organization lock', async () => {
+    const tenant = await createTenant('whoami-late-expiry');
+    const agentId = await registerAgent(tenant);
+    const issued = await issueAgentCredential(
+      database,
+      tenant.context,
+      tenant.organizationId,
+      { agentId, expiresAt: null, label: 'Late expiry credential' },
+      requestId('late-expiry-credential'),
+    );
+    const expiration = await database.pool.query<{ expiresAt: Date }>(
+      `update agent_credentials
+          set expires_at = clock_timestamp() + interval '1200 milliseconds', last_used_at = null
+        where organization_id = $1 and id = $2
+      returning expires_at as "expiresAt"`,
+      [tenant.organizationId, issued.credential.id],
+    );
+    const expiresAt = expiration.rows[0]?.expiresAt;
+    if (expiresAt === undefined) throw new Error('Late-expiry fixture is unavailable');
+    const blocker = await database.pool.connect();
+    try {
+      await blocker.query('begin');
+      await blocker.query('select id from organizations where id = $1 for update', [
+        tenant.organizationId,
+      ]);
+      const pending = authenticateAgentCredential(database, issued.rawToken);
+      let waiting = false;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const result = await database.pool.query<{ waiting: boolean }>(
+          `select exists (
+             select 1 from pg_stat_activity
+              where datname = current_database()
+                and wait_event_type = 'Lock'
+                and query like '%from "organizations"%for share%'
+           ) as waiting`,
+        );
+        if (result.rows[0]?.waiting === true) {
+          waiting = true;
+          break;
+        }
+        await delay(10);
+      }
+      expect(waiting).toBe(true);
+      let expired = false;
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        const clock = await database.pool.query<{ expired: boolean }>(
+          'select clock_timestamp() >= $1::timestamptz as expired',
+          [expiresAt],
+        );
+        if (clock.rows[0]?.expired === true) {
+          expired = true;
+          break;
+        }
+        await delay(10);
+      }
+      expect(expired).toBe(true);
+      await blocker.query('commit');
+      await expect(pending).resolves.toEqual({
+        authenticated: false,
+        reason: 'invalid_credential',
+      });
+      const [stored] = await database.db
+        .select({ lastUsedAt: agentCredentials.lastUsedAt })
+        .from(agentCredentials)
+        .where(eq(agentCredentials.id, issued.credential.id));
+      expect(stored?.lastUsedAt).toBeNull();
+    } finally {
+      await blocker.query('rollback').catch(() => undefined);
+      blocker.release();
+    }
   });
 
   it('supports rotation, individual revocation, disable revocation, and safe reactivation', async () => {
@@ -595,9 +668,9 @@ describe.sequential('Phase 3 agent identity foundation', () => {
       requestId('expiring'),
       now,
     );
-    await expect(
-      authenticateAgentCredential(database, expiring.rawToken, new Date(now.getTime() + 60_001)),
-    ).resolves.toMatchObject({ authenticated: false });
+    await expect(authenticateAgentCredential(database, expiring.rawToken)).resolves.toMatchObject({
+      authenticated: false,
+    });
 
     const active = await issueAgentCredential(
       database,
@@ -614,9 +687,7 @@ describe.sequential('Phase 3 agent identity foundation', () => {
       { environmentId: tenant.environmentId, status: 'disabled' },
       requestId('disable-environment'),
     );
-    await expect(
-      authenticateAgentCredential(database, active.rawToken, now),
-    ).resolves.toMatchObject({
+    await expect(authenticateAgentCredential(database, active.rawToken)).resolves.toMatchObject({
       authenticated: false,
     });
     await updateOrganizationEnvironmentStatus(
@@ -630,9 +701,7 @@ describe.sequential('Phase 3 agent identity foundation', () => {
       .update(organizations)
       .set({ status: 'disabled', updatedAt: now })
       .where(eq(organizations.id, tenant.organizationId));
-    await expect(
-      authenticateAgentCredential(database, active.rawToken, now),
-    ).resolves.toMatchObject({
+    await expect(authenticateAgentCredential(database, active.rawToken)).resolves.toMatchObject({
       authenticated: false,
     });
   });

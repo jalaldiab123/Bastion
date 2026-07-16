@@ -1181,6 +1181,82 @@ describe.sequential('Phase 6 human approvals', () => {
     ).resolves.toEqual({ status: 'unauthenticated' });
   });
 
+  it('rolls back polling when a credential expires behind the status-rate lock', async () => {
+    const tenant = await createTenant('poll-late-expiry');
+    const created = await createApproval(tenant);
+    const approvalId = created.response.approval!.approvalRequestId;
+    const expiresAt = new Date(Date.now() + 1_500);
+    const expiring = await issueAgentCredential(
+      database,
+      tenant.context,
+      tenant.organizationId,
+      { agentId: tenant.agentId, expiresAt, label: 'Late polling expiry' },
+      `phase6-poll-late-expiry-${randomUUID()}`,
+    );
+    const clock = await database.pool.query<{ now: Date }>('select clock_timestamp() as now');
+    const bucketTime = clock.rows[0]?.now;
+    if (bucketTime === undefined) throw new Error('Polling fixture clock is unavailable');
+    await database.db.insert(agentApprovalStatusRateLimits).values({
+      agentId: tenant.agentId,
+      credentialId: expiring.credential.id,
+      organizationId: tenant.organizationId,
+      requestCount: 1,
+      updatedAt: bucketTime,
+      windowStartedAt: bucketTime,
+    });
+    const blocker = await database.pool.connect();
+    try {
+      await blocker.query('begin');
+      await blocker.query(
+        'select credential_id from agent_approval_status_rate_limits where organization_id = $1 and credential_id = $2 for update',
+        [tenant.organizationId, expiring.credential.id],
+      );
+      const pending = getAgentApprovalStatus(database, expiring.rawToken, approvalId, approvalRate);
+      let waiting = false;
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        const result = await database.pool.query<{ waiting: boolean }>(
+          `select exists (
+             select 1 from pg_stat_activity
+              where datname = current_database()
+                and wait_event_type = 'Lock'
+                and query like '%from "agent_approval_status_rate_limits"%for update%'
+           ) as waiting`,
+        );
+        if (result.rows[0]?.waiting === true) {
+          waiting = true;
+          break;
+        }
+        await delay(10);
+      }
+      expect(waiting).toBe(true);
+      for (;;) {
+        const expired = await database.pool.query<{ expired: boolean }>(
+          'select clock_timestamp() >= $1::timestamptz as expired',
+          [expiresAt],
+        );
+        if (expired.rows[0]?.expired === true) break;
+        await delay(10);
+      }
+      await blocker.query('commit');
+      await expect(pending).resolves.toEqual({ status: 'unauthenticated' });
+    } finally {
+      await blocker.query('rollback').catch(() => undefined);
+      blocker.release();
+    }
+    const state = await database.pool.query<{
+      lastUsedAt: Date | null;
+      rateCount: number;
+      rateRequests: number;
+    }>(
+      `select
+         (select count(*)::int from agent_approval_status_rate_limits where organization_id = $1 and credential_id = $2) as "rateCount",
+         (select request_count::int from agent_approval_status_rate_limits where organization_id = $1 and credential_id = $2) as "rateRequests",
+         (select last_used_at from agent_credentials where organization_id = $1 and id = $2) as "lastUsedAt"`,
+      [tenant.organizationId, expiring.credential.id],
+    );
+    expect(state.rows[0]).toEqual({ lastUsedAt: null, rateCount: 1, rateRequests: 1 });
+  });
+
   it('serializes concurrent approval and rejection to exactly one resolution', async () => {
     const tenant = await createTenant('resolution-race');
     const created = await createApproval(tenant);

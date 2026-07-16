@@ -100,6 +100,7 @@ export function buildServer(options: BuildServerOptions) {
   });
 
   server.get('/v1/agent/whoami', async (request, reply) => {
+    reply.header('cache-control', 'no-store');
     const rawToken = agentCredentialFromRawHeaders(request.raw.rawHeaders);
     if (rawToken === null) {
       request.log.warn({ reason: 'malformed_credential' }, 'agent authentication rejected');
@@ -112,7 +113,6 @@ export function buildServer(options: BuildServerOptions) {
       await reply.code(401).send(safeErrorBody(request.id, 'unauthorized'));
       return;
     }
-    reply.header('cache-control', 'no-store');
     await reply.code(200).send({
       identity: {
         agentDisplayName: authentication.context.agentDisplayName,

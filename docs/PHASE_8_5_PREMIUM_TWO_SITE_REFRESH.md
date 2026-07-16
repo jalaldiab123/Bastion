@@ -1,6 +1,6 @@
 # Phase 8.5: Premium two-site product refresh
 
-**Status:** Implemented locally; not committed
+**Status:** Committed and merged through PR #11; post-merge CI passing
 
 Phase 8.5 refreshes the presentation of Bastion's two existing websites without changing database
 schema, runtime contracts, authentication, tenant isolation, RBAC, policy semantics, approvals,

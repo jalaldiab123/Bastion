@@ -33,8 +33,9 @@ queries omit sensitive columns rather than selecting and filtering them in appli
 
 - Lifecycle state remains explainable from committed source records without projection drift.
 - Bounded joins and aggregates need indexes and performance measurement before pilot-scale use.
-- Phase 7 records do not store the historical allow TTL, so old allow expiry uses current deployed
-  configuration until a future explicitly reviewed schema decision.
+- The original Phase 8 implementation inferred old allow expiry from current configuration. The
+  later ADR 0018 correction persists exact deadlines for new decisions and treats legacy missing
+  deadlines as unavailable instead of inventing certainty.
 - Incident text and optional telemetry remain untrusted customer-controlled data and require typed
   validation, escaping, tenant scoping, and restricted visibility.
 - Data-control changes are prospective; customers need separate retention/deletion work for old data.

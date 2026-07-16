@@ -3,12 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const currentPageSession = vi.fn();
+const countActiveIncidents = vi.fn();
 const getObservabilitySummary = vi.fn();
 const listAgents = vi.fn();
 const listApprovalRequests = vi.fn();
 const listAuthorizationDecisions = vi.fn();
 const listGovernedHistory = vi.fn();
-const listIncidents = vi.fn();
 const listOrganizationEnvironments = vi.fn();
 const listPolicies = vi.fn();
 const redirect = vi.fn((location: string) => {
@@ -20,12 +20,12 @@ vi.mock('../src/server/runtime', () => ({
   getWebRuntime: () => ({ config: { executionStartTtlSeconds: 900 }, database: {} }),
 }));
 vi.mock('@bastion/db', () => ({
+  countActiveIncidents,
   getObservabilitySummary,
   listAgents,
   listApprovalRequests,
   listAuthorizationDecisions,
   listGovernedHistory,
-  listIncidents,
   listOrganizationEnvironments,
   listPolicies,
 }));
@@ -48,7 +48,7 @@ describe('private organization overview', () => {
     listPolicies.mockResolvedValue([{ status: 'active' }]);
     listApprovalRequests.mockResolvedValue({ hasNextPage: false, items: [], page: 1 });
     listAuthorizationDecisions.mockResolvedValue({ hasNextPage: false, items: [], page: 1 });
-    listIncidents.mockResolvedValue({ hasNextPage: false, items: [], page: 1 });
+    countActiveIncidents.mockResolvedValue(31);
     listGovernedHistory.mockResolvedValue({
       asOf: new Date('2026-07-15T10:00:00.000Z'),
       items: [],
@@ -90,7 +90,7 @@ describe('private organization overview', () => {
       listAuthorizationDecisions,
       listApprovalRequests,
       getObservabilitySummary,
-      listIncidents,
+      countActiveIncidents,
       listGovernedHistory,
     ]) {
       expect(scopedCall.mock.calls[0]?.slice(0, 3)).toEqual([
@@ -104,6 +104,7 @@ describe('private organization overview', () => {
     expect(html).toContain('Recent decision mix');
     expect(html).toContain('Recent governed actions');
     expect(html).toContain('Execution success');
+    expect(html).toContain('>31<');
     expect(html).toContain('No authorization decisions');
   });
 
