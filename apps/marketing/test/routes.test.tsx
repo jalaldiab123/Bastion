@@ -12,7 +12,7 @@ import { SiteHeader } from '../src/components/site-shell.js';
 import { publicDemoEnabled } from '../src/lib/links.js';
 
 const PAGES = [
-  ['home', HomePage, 'Control every AI agent action'],
+  ['home', HomePage, 'Control every AI agent action.'],
   ['product', ProductPage, 'A control plane for consequential agent actions.'],
   ['security', SecurityPage, 'Security boundaries designed into the control path.'],
   ['use cases', UseCasesPage, 'Controls that match the consequence of the action.'],
@@ -91,21 +91,76 @@ describe('public marketing routes', () => {
   it('presents the complete control story without claiming execution capability', () => {
     const html = renderToStaticMarkup(<HomePage />);
     for (const section of [
-      'The control gap',
-      'Bastion control flow',
-      'Agent identity',
-      'Policy authorization',
-      'Human approvals',
-      'Durable records',
-      'Containment',
-      'Example control',
-      'Security principles',
+      'The authority gap',
+      'One governed system',
+      'Machine identity',
+      'Deterministic authority',
+      'Human judgment',
+      'Reported outcomes',
+      'Operational context',
+      'Execution reporting / Governed history',
+      'Telemetry data controls',
+      'Designed around boundaries',
     ]) {
       expect(html).toContain(section);
     }
-    expect(html).toContain('Bastion does not execute the action');
-    expect(html).toContain(
-      'Bastion governs and records actions routed through its authorization and telemetry layer',
+    expect(html).toContain('It does not execute the payment');
+    expect(html).toContain('Bastion does not independently verify the external action');
+    expect(html).toContain('Manual incidents—not automatic threat-detection claims');
+  });
+
+  it('extends use cases through reported outcomes and searchable governed history', () => {
+    const html = renderToStaticMarkup(<UseCasesPage />);
+    expect(html).toContain('The agent reports that eligible execution started');
+    expect(html).toContain('one succeeded or failed terminal result');
+    expect(html).toContain('searchable governed history');
+    expect(html).toContain('payment agent timeline');
+    expect(html).toContain('observability or manual investigation');
+    expect(html).toContain('Bastion does not execute or independently verify');
+    expect(html).toContain('not automatic threat detection or automatic incident creation');
+  });
+
+  it('closes the product lifecycle with tenant-scoped governed history', () => {
+    const html = renderToStaticMarkup(<ProductPage />);
+    const resultStep = html.indexOf('one succeeded or failed terminal result');
+    const historyStep = html.indexOf('Governed history joins the committed authorization');
+    expect(resultStep).toBeGreaterThan(-1);
+    expect(historyStep).toBeGreaterThan(resultStep);
+    expect(html).toContain('only actions routed or reported through Bastion');
+  });
+
+  it('states execution-assertion and sensitive-telemetry boundaries on security', () => {
+    const html = renderToStaticMarkup(<SecurityPage />);
+    expect(html).toContain('Authenticated execution assertions');
+    expect(html).toContain('does not execute or independently verify the external action');
+    expect(html).toContain('Role-controlled telemetry visibility');
+    expect(html).toContain('Restricted roles do not receive those values');
+    expect(html).toContain('only actions routed or reported through Bastion');
+    expect(html).toContain('rejected, safely allowed, or limited to a normalized allowlist');
+  });
+
+  it('labels fixed homepage operational figures as illustrative example data', () => {
+    const html = renderToStaticMarkup(<HomePage />);
+    expect(html).toContain('Illustrative interface');
+    expect(html).toContain('Example data — not customer metrics');
+  });
+
+  it('markets Phase 7 and Phase 8 truthfully without unsupported enterprise claims', () => {
+    const html = PAGES.map(([, Page]) => renderToStaticMarkup(<Page />)).join('\n');
+    for (const capability of [
+      'Execution reporting',
+      'Governed history',
+      'observability',
+      'manual incidents',
+      'telemetry controls',
+    ]) {
+      expect(html.toLowerCase()).toContain(capability.toLowerCase());
+    }
+    expect(html).not.toMatch(
+      /Bastion (?:is|is currently) (?:SOC 2 certified|ISO 27001 certified|production[- ]ready)|Bastion guarantees uptime|Bastion (?:provides|delivers|performs) automatic (?:threat detection|incident response)|Bastion (?:provides|delivers) complete network visibility/iu,
+    );
+    expect(html).not.toMatch(
+      /Bastion independently verifies (?:execution|the external action|external results)|Bastion automatically (?:detects threats|creates incidents|observes every action)/iu,
     );
   });
 });

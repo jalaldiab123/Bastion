@@ -6,12 +6,16 @@ import {
   listAgents,
   listApprovalRequests,
   listAuthorizationDecisions,
+  listGovernedHistory,
+  listIncidents,
   listOrganizationEnvironments,
   listPolicies,
+  getObservabilitySummary,
 } from '@bastion/db';
 import { EmptyState, MetricCard, PageHeader, StatusBadge } from '@bastion/ui';
 
 import { currentPageSession } from '../../server/page-session';
+import { parseHistoryFilters } from '../../server/phase8-query';
 import { getWebRuntime } from '../../server/runtime';
 
 export const dynamic = 'force-dynamic';
@@ -26,12 +30,34 @@ export default async function OrganizationPage({
   const { error } = await searchParams;
   const runtime = getWebRuntime();
   const organizationId = session.activeOrganization.id;
-  const [agents, environments, policies, decisions, pendingApprovals] = await Promise.all([
+  const overviewRange = parseHistoryFilters({});
+  const [
+    agents,
+    environments,
+    policies,
+    decisions,
+    pendingApprovals,
+    observability,
+    incidents,
+    history,
+  ] = await Promise.all([
     listAgents(runtime.database, session, organizationId),
     listOrganizationEnvironments(runtime.database, session, organizationId),
     listPolicies(runtime.database, session, organizationId),
     listAuthorizationDecisions(runtime.database, session, organizationId, 1),
     listApprovalRequests(runtime.database, session, organizationId, 1, 'pending'),
+    getObservabilitySummary(runtime.database, session, organizationId, {
+      start: overviewRange.start,
+      end: overviewRange.end,
+    }),
+    listIncidents(runtime.database, session, organizationId, 1),
+    listGovernedHistory(
+      runtime.database,
+      session,
+      organizationId,
+      overviewRange,
+      runtime.config.executionStartTtlSeconds,
+    ),
   ]);
   const recentDecisions = decisions.items.slice(0, 5);
   const decisionCounts = {
@@ -41,6 +67,10 @@ export default async function OrganizationPage({
     deny: decisions.items.filter((decision) => decision.effect === 'deny').length,
   } as const;
   const decisionSampleSize = decisions.items.length;
+  const activeIncidentCount = incidents.items.filter(
+    (incident) => incident.status !== 'resolved',
+  ).length;
+  const recentHistory = history.items.slice(0, 5);
 
   return (
     <>
@@ -55,7 +85,34 @@ export default async function OrganizationPage({
         }
       />
       {error !== undefined ? <p role="alert">The organization operation was rejected.</p> : null}
-      <div className="metric-grid">
+      <div className="overview-command">
+        <div className="overview-command__lead">
+          <span>7-day governed activity</span>
+          <strong>{observability.authorizationCount}</strong>
+          <small>Authorization requests routed through Bastion</small>
+        </div>
+        <div className="overview-command__rates" aria-label="Seven-day authorization outcomes">
+          <div>
+            <StatusBadge status="allow" />
+            <strong>{(observability.effects.allow.rate * 100).toFixed(1)}%</strong>
+            <span>{observability.effects.allow.count} decisions</span>
+          </div>
+          <div>
+            <StatusBadge status="approval_required" />
+            <strong>{(observability.effects.approvalRequired.rate * 100).toFixed(1)}%</strong>
+            <span>{observability.effects.approvalRequired.count} decisions</span>
+          </div>
+          <div>
+            <StatusBadge status="deny" />
+            <strong>{(observability.effects.deny.rate * 100).toFixed(1)}%</strong>
+            <span>{observability.effects.deny.count} decisions</span>
+          </div>
+        </div>
+        <Link className="overview-command__link" href="/app/observability">
+          Open observability <span aria-hidden="true">↗</span>
+        </Link>
+      </div>
+      <div className="metric-grid metric-grid--overview">
         <MetricCard
           detail={`${agents.length - agents.filter((agent) => agent.status === 'active').length} disabled`}
           label="Active agents"
@@ -81,14 +138,14 @@ export default async function OrganizationPage({
           value={pendingApprovals.items.length}
         />
         <MetricCard
-          detail="Recent decision page"
-          label="Recently denied"
-          value={decisionCounts.deny}
+          detail={`${observability.execution.failed} failed reports`}
+          label="Execution success"
+          value={`${(observability.execution.successRate * 100).toFixed(0)}%`}
         />
         <MetricCard
-          detail="Bounded recent sample"
-          label="Recent decisions"
-          value={decisionSampleSize}
+          detail="Manual investigations"
+          label="Open incidents"
+          value={activeIncidentCount}
         />
       </div>
       <div className="dashboard-grid">
@@ -166,6 +223,45 @@ export default async function OrganizationPage({
           )}
         </aside>
       </div>
+      <section className="panel governed-activity-panel">
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">Governed lifecycle</p>
+            <h2>Recent governed actions</h2>
+          </div>
+          <Link href="/app/history">View complete history</Link>
+        </div>
+        {recentHistory.length === 0 ? (
+          <EmptyState title="No governed actions">
+            Governed action timelines appear after an agent requests authorization.
+          </EmptyState>
+        ) : (
+          <ol className="governed-action-list">
+            {recentHistory.map((item) => (
+              <li key={item.authorizationRequestId}>
+                <StatusBadge status={item.lifecycleState}>
+                  {item.lifecycleState.replaceAll('_', ' ')}
+                </StatusBadge>
+                <div>
+                  <strong>
+                    {item.tool} / {item.action}
+                  </strong>
+                  <span>
+                    {item.agentDisplayName} · {item.environmentName}
+                  </span>
+                </div>
+                <time dateTime={item.latestLifecycleAt.toISOString()}>
+                  {item.latestLifecycleAt.toLocaleString()}
+                </time>
+                <Link href={`/app/history/${item.authorizationRequestId}`}>Inspect</Link>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="table-secondary">
+          Execution outcomes are reported by agents and are not independently verified by Bastion.
+        </p>
+      </section>
       <section className="panel organization-settings-panel">
         <div className="panel-header">
           <div>

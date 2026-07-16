@@ -40,7 +40,18 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
     {
       label: 'Operations',
       items: [
-        { href: '/app/agents', icon: 'agents', label: 'Agents' },
+        ...(hasPermission(session.role, 'history:view')
+          ? [{ href: '/app/history', icon: 'history' as const, label: 'History' }]
+          : []),
+        ...(hasPermission(session.role, 'observability:view')
+          ? [
+              {
+                href: '/app/observability',
+                icon: 'observability' as const,
+                label: 'Observability',
+              },
+            ]
+          : []),
         ...(hasPermission(session.role, 'authorization_decisions:view')
           ? [
               {
@@ -56,20 +67,15 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
         ...(hasPermission(session.role, 'executions:view')
           ? [{ href: '/app/executions', icon: 'executions' as const, label: 'Executions' }]
           : []),
-        ...(hasPermission(session.role, 'history:view')
-          ? [{ href: '/app/history', icon: 'layers' as const, label: 'History' }]
-          : []),
-        ...(hasPermission(session.role, 'observability:view')
-          ? [{ href: '/app/observability', icon: 'activity' as const, label: 'Observability' }]
-          : []),
         ...(hasPermission(session.role, 'incidents:view')
-          ? [{ href: '/app/incidents', icon: 'shield' as const, label: 'Incidents' }]
+          ? [{ href: '/app/incidents', icon: 'incidents' as const, label: 'Incidents' }]
           : []),
       ],
     },
     {
       label: 'Control',
       items: [
+        { href: '/app/agents', icon: 'agents', label: 'Agents' },
         ...(hasPermission(session.role, 'policies:view')
           ? [{ href: '/app/policies', icon: 'policies' as const, label: 'Policies' }]
           : []),

@@ -49,8 +49,8 @@ export function BastionMark({ className }: Readonly<{ className?: string }>) {
       className={className === undefined ? 'bastion-mark' : className}
       viewBox="0 0 40 40"
     >
-      <path d="M8 5h7v6h10V5h7v11l-4 4 4 4v11h-7v-6H15v6H8V24l4-4-4-4V5Z" />
-      <path d="M15 16h10v8H15z" className="bastion-mark-core" />
+      <path d="M20 2.75 34 8v11.1c0 8.25-5.36 14.36-14 18.15C11.36 33.46 6 27.35 6 19.1V8l14-5.25Z" />
+      <path d="M13.25 12.25h13.5v5.5H17v9.5h9.75v-4.5H21.5" className="bastion-mark-core" />
     </svg>
   );
 }
@@ -143,12 +143,16 @@ export type IconName =
   | 'decisions'
   | 'environments'
   | 'executions'
+  | 'history'
+  | 'incidents'
   | 'layers'
   | 'lock'
   | 'members'
   | 'menu'
   | 'overview'
+  | 'observability'
   | 'policies'
+  | 'pulse'
   | 'shield';
 
 const ICON_PATHS: Readonly<Record<IconName, ReactNode>> = {
@@ -186,6 +190,19 @@ const ICON_PATHS: Readonly<Record<IconName, ReactNode>> = {
       <path d="m9 9 3 3-3 3m5 0h2" />
     </>
   ),
+  history: (
+    <>
+      <path d="M12 8v5l3 2" />
+      <path d="M4.9 6.2A9 9 0 1 1 3 12" />
+      <path d="M3 4v5h5" />
+    </>
+  ),
+  incidents: (
+    <>
+      <path d="M12 3 2.8 20h18.4L12 3Z" />
+      <path d="M12 9v4m0 3h.01" />
+    </>
+  ),
   layers: (
     <>
       <path d="m12 3 9 5-9 5-9-5 9-5Z" />
@@ -214,12 +231,19 @@ const ICON_PATHS: Readonly<Record<IconName, ReactNode>> = {
       <rect x="14" y="14" width="7" height="7" rx="1" />
     </>
   ),
+  observability: (
+    <>
+      <path d="M4 19V9m5 10V5m5 14v-7m5 7V3" />
+      <path d="M3 19h18" />
+    </>
+  ),
   policies: (
     <>
       <path d="M6 3h12v18H6z" />
       <path d="M9 8h6m-6 4h6m-6 4h4" />
     </>
   ),
+  pulse: <path d="M3 12h4l2.3-6 4.2 12 2.1-6H21" />,
   shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />,
 };
 

@@ -27,7 +27,10 @@ export default async function LoginPage({
         </div>
         <p className="eyebrow">Private control plane</p>
         <h1>Sign in to Bastion</h1>
-        <p>Operate agent identities, policies, authorization decisions, and human approvals.</p>
+        <p>
+          Operate agent identities, policy, approvals, governed history, incidents, and telemetry
+          controls from one tenant-scoped workspace.
+        </p>
         <p className="warning" role="status">
           Development-only authentication. This is not enterprise identity or production login.
         </p>
@@ -57,12 +60,13 @@ export default async function LoginPage({
           <p className="eyebrow">Guided local workspace</p>
           <h2>Explore the Bastion demo</h2>
           <p>
-            Enter a synthetic enterprise workspace with agents, policies, decisions, and approval
-            requests backed by local PostgreSQL data.
+            Enter a synthetic enterprise workspace with the complete governed lifecycle backed by
+            local PostgreSQL data.
           </p>
           <ul>
             <li>Northstar Labs — Demo</li>
             <li>Production, staging, and sandbox controls</li>
+            <li>History, observability, and manual incident examples</li>
             <li>No real credentials or customer data</li>
           </ul>
           <form action="/api/auth/development/demo" method="post">
