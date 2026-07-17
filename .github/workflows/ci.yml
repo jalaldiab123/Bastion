@@ -114,8 +114,10 @@ jobs:
       - name: Build production applications
         run: pnpm build
 
-      - name: Verify generated files remain stable
-        run: git diff --exit-code -- apps/web/next-env.d.ts apps/marketing/next-env.d.ts
+      - name: Restore framework-generated declarations and verify worktree
+        run: |
+          git restore -- apps/web/next-env.d.ts apps/marketing/next-env.d.ts
+          git diff --exit-code
 
   containers:
     name: Verify production containers
