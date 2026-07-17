@@ -20,11 +20,10 @@ import {
   organizationMemberships,
   organizations,
   policies,
-  seedDevelopmentDemoWorkspace,
-  seedDevelopmentUsers,
   telemetryDataControls,
   type DatabaseRuntime,
 } from '../src/index.js';
+import { seedDevelopmentDemoWorkspace, seedDevelopmentUsers } from '../src/development-seed.js';
 
 describe.sequential('development demo workspace seed', () => {
   let database: DatabaseRuntime;

@@ -6,5 +6,8 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export function GET(): NextResponse {
-  return NextResponse.json(createWebLivenessResponse(), { status: 200 });
+  return NextResponse.json(createWebLivenessResponse(), {
+    headers: { 'cache-control': 'no-store' },
+    status: 200,
+  });
 }

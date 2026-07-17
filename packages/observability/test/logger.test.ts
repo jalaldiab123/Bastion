@@ -72,6 +72,7 @@ describe('structured logger', () => {
     expect(output).toContain('request-2');
     expect(output).not.toContain('body-sentinel');
     expect(output).not.toContain('header-sentinel');
+    expect(output).not.toContain('/safe');
   });
 
   it('redacts Phase 3 agent credential fields', () => {
@@ -132,5 +133,36 @@ describe('structured logger', () => {
     expect(output).toContain(REDACTED_VALUE);
     expect(output).not.toContain('external-reference-sentinel');
     expect(output).not.toContain('result-metadata-sentinel');
+  });
+
+  it('redacts production operational and incident sentinel fields', () => {
+    const { destination, lines } = captureLogs();
+    const logger = createLogger(
+      {
+        deploymentEnvironment: 'staging-eu',
+        environment: 'production',
+        level: 'info',
+        service: 'logger-test',
+      },
+      destination,
+    );
+    logger.error({
+      DATABASE_URL: 'database-url-sentinel',
+      approvalContext: 'approval-context-sentinel',
+      idempotencyKey: 'idempotency-sentinel',
+      incidentNote: 'incident-note-sentinel',
+      incidentSummary: 'incident-summary-sentinel',
+    });
+    const output = lines.join('');
+    expect(output).toContain('staging-eu');
+    for (const sentinel of [
+      'database-url-sentinel',
+      'approval-context-sentinel',
+      'idempotency-sentinel',
+      'incident-note-sentinel',
+      'incident-summary-sentinel',
+    ]) {
+      expect(output).not.toContain(sentinel);
+    }
   });
 });

@@ -14,6 +14,7 @@ import {
 import type { Logger } from '@bastion/observability';
 
 import { createLivenessResponse, createReadinessResponse, GATEWAY_SERVICE } from './health.js';
+import { createServiceLifecycle, type ServiceLifecycle } from './lifecycle.js';
 import { handleAuthorization, type AuthorizeAgent } from './authorization-http.js';
 import { handleApprovalStatus, type GetApprovalStatus } from './approval-status-http.js';
 import {
@@ -39,6 +40,7 @@ export type BuildServerOptions = Readonly<{
   getApprovalStatus: GetApprovalStatus;
   getExecutionStatus?: GetExecutionStatus;
   logger: Logger;
+  lifecycle?: ServiceLifecycle;
   reportExecutionResult?: ReportExecutionResult;
   startExecution?: StartExecution;
 }>;
@@ -67,14 +69,18 @@ export function buildServer(options: BuildServerOptions) {
   const getExecutionStatus = options.getExecutionStatus ?? unavailable;
   const reportExecutionResult = options.reportExecutionResult ?? unavailable;
   const startExecution = options.startExecution ?? unavailable;
+  const lifecycle = options.lifecycle ?? createServiceLifecycle();
+  const trustedProxy =
+    options.config.trustedProxyCidrs.length === 0 ? false : [...options.config.trustedProxyCidrs];
   const server = Fastify({
     bodyLimit: MAX_BODY_BYTES,
-    connectionTimeout: REQUEST_TIMEOUT_MILLISECONDS,
+    connectionTimeout: options.config.requestTimeoutMs,
     genReqId: requestIdFromHeader,
     keepAliveTimeout: 5_000,
     loggerInstance: options.logger,
-    requestTimeout: REQUEST_TIMEOUT_MILLISECONDS,
+    requestTimeout: options.config.requestTimeoutMs,
     routerOptions: { maxParamLength: 100 },
+    trustProxy: trustedProxy,
   });
   server.removeContentTypeParser('application/json');
   server.addContentTypeParser(
@@ -85,6 +91,47 @@ export function buildServer(options: BuildServerOptions) {
 
   server.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'no-referrer');
+    reply.header('permissions-policy', 'camera=(), geolocation=(), microphone=()');
+    reply.header(
+      'content-security-policy',
+      "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    );
+    if (options.config.environment === 'production') {
+      reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
+      const expectedHost =
+        options.config.gatewayOrigin === undefined
+          ? undefined
+          : new URL(options.config.gatewayOrigin).host;
+      const suppliedHosts = request.raw.rawHeaders
+        .map((value, index, values) =>
+          index % 2 === 0 && value.toLowerCase() === 'host' ? values[index + 1] : undefined,
+        )
+        .filter((value): value is string => value !== undefined);
+      if (
+        expectedHost === undefined ||
+        suppliedHosts.length !== 1 ||
+        suppliedHosts[0] !== expectedHost
+      ) {
+        await reply.code(400).send(safeErrorBody(request.id, 'error'));
+        return;
+      }
+      if (request.headers.origin !== undefined) {
+        await reply.code(403).send(safeErrorBody(request.id, 'error'));
+        return;
+      }
+    }
+    if (
+      !lifecycle.isReady() &&
+      request.raw.url !== '/health/live' &&
+      request.raw.url !== '/health/ready'
+    ) {
+      await reply.code(503).send(safeErrorBody(request.id, 'error'));
+      return;
+    }
     if (request.raw.url !== undefined && request.raw.url.length > MAX_URL_CHARACTERS) {
       await reply.code(414).send(safeErrorBody(request.id, 'error'));
     }
@@ -95,7 +142,11 @@ export function buildServer(options: BuildServerOptions) {
   });
 
   server.get('/health/ready', async (_request, reply) => {
-    const response = await createReadinessResponse(options.checkDatabase);
+    const response = await createReadinessResponse(
+      options.checkDatabase,
+      new Date(),
+      lifecycle.isReady,
+    );
     await reply.code(response.status === 'ready' ? 200 : 503).send(response);
   });
 

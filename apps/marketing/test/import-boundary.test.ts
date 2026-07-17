@@ -56,7 +56,7 @@ describe('marketing application security boundary', () => {
       const source = await readFile(file, 'utf8');
       const matches = source.matchAll(/process\.env\.([A-Z0-9_]+)/gu);
       for (const match of matches) {
-        expect(['NEXT_PUBLIC_BASTION_APP_URL', 'NODE_ENV']).toContain(match[1]);
+        expect(['MARKETING_ORIGIN', 'NEXT_PUBLIC_BASTION_APP_URL', 'NODE_ENV']).toContain(match[1]);
       }
     }
   });

@@ -4,12 +4,14 @@ import { parseDatabaseConfig } from '@bastion/config';
 import {
   assertLocalDatabaseUrl,
   createDatabase,
-  DEVELOPMENT_DEMO_ORGANIZATION_ID,
   resolveSession,
-  seedDevelopmentDemoWorkspace,
-  seedDevelopmentUsers,
   type DatabaseRuntime,
 } from '@bastion/db';
+import {
+  DEVELOPMENT_DEMO_ORGANIZATION_ID,
+  seedDevelopmentDemoWorkspace,
+  seedDevelopmentUsers,
+} from '@bastion/db/development-seed';
 
 import {
   DevelopmentIdentityAdapter,

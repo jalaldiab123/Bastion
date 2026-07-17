@@ -11,6 +11,7 @@ import {
 import { createLogger } from '@bastion/observability';
 
 import { buildServer, MAX_URL_CHARACTERS } from '../src/app.js';
+import { createServiceLifecycle } from '../src/lifecycle.js';
 
 const config: GatewayConfig = Object.freeze({
   approvalPendingTtlSeconds: 3_600,
@@ -18,6 +19,7 @@ const config: GatewayConfig = Object.freeze({
   approvalStatusRateLimitWindowSeconds: 60,
   authorizationRateLimitRequests: 60,
   authorizationRateLimitWindowSeconds: 60,
+  deploymentEnvironment: 'test',
   executionStartTtlSeconds: 900,
   executionStatusRateLimitRequests: 120,
   executionStatusRateLimitWindowSeconds: 60,
@@ -27,6 +29,9 @@ const config: GatewayConfig = Object.freeze({
   host: '127.0.0.1',
   logLevel: 'silent',
   port: 3001,
+  requestTimeoutMs: 10_000,
+  shutdownGracePeriodMs: 15_000,
+  trustedProxyCidrs: Object.freeze([]),
 });
 
 function makeServer(
@@ -65,6 +70,66 @@ describe('gateway server', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ service: 'bastion-gateway', status: 'live' });
     expect(new Date(response.json().timestamp).toISOString()).toBe(response.json().timestamp);
+    await server.close();
+  });
+
+  it('fails readiness and new work after shutdown begins while keeping liveness available', async () => {
+    const lifecycle = createServiceLifecycle();
+    const server = buildServer({
+      authenticateAgent: async () => ({ authenticated: false, reason: 'invalid_credential' }),
+      authorizeAgent: async () => ({ status: 'unauthenticated' }),
+      checkDatabase: async () => undefined,
+      config,
+      getApprovalStatus: async () => ({ status: 'not_found' }),
+      lifecycle,
+      logger: createLogger({ environment: 'test', level: 'silent', service: 'gateway-test' }),
+    });
+    lifecycle.beginShutdown();
+
+    expect((await server.inject({ method: 'GET', url: '/health/live' })).statusCode).toBe(200);
+    expect((await server.inject({ method: 'GET', url: '/health/ready' })).statusCode).toBe(503);
+    expect((await server.inject({ method: 'GET', url: '/v1/agent/whoami' })).statusCode).toBe(503);
+    await server.close();
+  });
+
+  it('enforces the configured production host, no-browser-CORS policy, and security headers', async () => {
+    const server = buildServer({
+      authenticateAgent: async () => ({ authenticated: false, reason: 'invalid_credential' }),
+      authorizeAgent: async () => ({ status: 'unauthenticated' }),
+      checkDatabase: async () => undefined,
+      config: {
+        ...config,
+        deploymentEnvironment: 'staging',
+        environment: 'production',
+        gatewayOrigin: 'https://api.bastion.example',
+      },
+      getApprovalStatus: async () => ({ status: 'not_found' }),
+      logger: createLogger({ environment: 'test', level: 'silent', service: 'gateway-test' }),
+    });
+
+    const accepted = await server.inject({
+      headers: { host: 'api.bastion.example' },
+      method: 'GET',
+      url: '/health/live',
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.headers['strict-transport-security']).toContain('max-age=31536000');
+    expect(accepted.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(accepted.headers['cache-control']).toBe('no-store');
+
+    const wrongHost = await server.inject({
+      headers: { host: 'attacker.example' },
+      method: 'GET',
+      url: '/health/live',
+    });
+    const browserOrigin = await server.inject({
+      headers: { host: 'api.bastion.example', origin: 'https://app.bastion.example' },
+      method: 'GET',
+      url: '/health/live',
+    });
+    expect(wrongHost.statusCode).toBe(400);
+    expect(browserOrigin.statusCode).toBe(403);
+    expect(JSON.stringify(wrongHost.json())).not.toContain('attacker.example');
     await server.close();
   });
 

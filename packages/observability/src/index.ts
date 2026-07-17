@@ -28,6 +28,15 @@ const sensitiveNames = [
   'document',
   'externalReference',
   'resultMetadata',
+  'approvalContext',
+  'databaseUrl',
+  'DATABASE_URL',
+  'MIGRATION_DATABASE_URL',
+  'environmentVariables',
+  'incidentNote',
+  'incidentSummary',
+  'idempotencyKey',
+  'query',
 ];
 
 export const REDACTION_PATHS = Object.freeze([
@@ -49,6 +58,7 @@ export type LoggerContext = Readonly<{
 }>;
 
 export type CreateLoggerOptions = Readonly<{
+  deploymentEnvironment?: string;
   environment: NodeEnvironment;
   level: LogLevel;
   service: string;
@@ -60,22 +70,16 @@ function safeRequestSerializer(request: unknown): Record<string, unknown> {
   }
 
   const value = request as Record<string, unknown>;
-  const raw =
-    typeof value.raw === 'object' && value.raw !== null
-      ? (value.raw as Record<string, unknown>)
-      : undefined;
-  const socket =
-    raw && typeof raw.socket === 'object' && raw.socket !== null
-      ? (raw.socket as Record<string, unknown>)
-      : undefined;
-
   return {
-    host: typeof value.hostname === 'string' ? value.hostname : undefined,
     id: typeof value.id === 'string' ? value.id : undefined,
     method: typeof value.method === 'string' ? value.method : undefined,
-    remoteAddress: typeof socket?.remoteAddress === 'string' ? socket.remoteAddress : undefined,
-    url: typeof value.url === 'string' ? value.url : undefined,
   };
+}
+
+function safeResponseSerializer(response: unknown): Record<string, unknown> {
+  if (typeof response !== 'object' || response === null) return {};
+  const value = response as Record<string, unknown>;
+  return { statusCode: typeof value.statusCode === 'number' ? value.statusCode : undefined };
 }
 
 export function createLogger(
@@ -83,10 +87,14 @@ export function createLogger(
   destination?: DestinationStream,
 ): Logger {
   const loggerOptions: LoggerOptions = {
-    base: { environment: options.environment, service: options.service },
+    base: {
+      deploymentEnvironment: options.deploymentEnvironment ?? options.environment,
+      environment: options.environment,
+      service: options.service,
+    },
     level: options.level,
     redact: { censor: REDACTED_VALUE, paths: [...REDACTION_PATHS] },
-    serializers: { req: safeRequestSerializer },
+    serializers: { req: safeRequestSerializer, res: safeResponseSerializer },
   };
 
   return destination ? pino(loggerOptions, destination) : pino(loggerOptions);

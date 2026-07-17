@@ -27,8 +27,10 @@ export function createLivenessResponse(now: Date = new Date()): LivenessResponse
 export async function createReadinessResponse(
   checkDatabase: () => Promise<void>,
   now: Date = new Date(),
+  isAcceptingTraffic: () => boolean = () => true,
 ): Promise<ReadinessResponse> {
   try {
+    if (!isAcceptingTraffic()) throw new Error('service is shutting down');
     await checkDatabase();
     return Object.freeze({
       dependencies: Object.freeze({ postgres: 'up' }),

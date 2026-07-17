@@ -1,6 +1,6 @@
 # Phase 8.6: Pre-Phase 9 hardening
 
-**Status:** Implemented and fully validated locally; not committed
+**Status:** Committed and merged through PR #12; post-merge CI passing
 
 This checkpoint corrects cross-phase security and historical-consistency findings without adding a
 new product capability or beginning Phase 9.

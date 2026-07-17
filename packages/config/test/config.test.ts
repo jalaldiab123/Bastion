@@ -4,6 +4,7 @@ import {
   ConfigurationError,
   parseDatabaseConfig,
   parseGatewayConfig,
+  parseMigrationDatabaseConfig,
   parseWebConfig,
 } from '../src/index.js';
 
@@ -31,11 +32,13 @@ describe('configuration parsing', () => {
       approvalValidityTtlSeconds: 900,
       demoModeEnabled: false,
       developmentAuthEnabled: true,
+      deploymentEnvironment: 'development',
       executionStartTtlSeconds: 900,
       environment: 'development',
       logLevel: 'info',
       origin: 'http://127.0.0.1:3000',
       port: 3000,
+      shutdownGracePeriodMs: 15_000,
     });
     expect(gateway).toEqual({
       approvalPendingTtlSeconds: 3600,
@@ -43,6 +46,7 @@ describe('configuration parsing', () => {
       approvalStatusRateLimitWindowSeconds: 60,
       authorizationRateLimitRequests: 60,
       authorizationRateLimitWindowSeconds: 60,
+      deploymentEnvironment: 'development',
       executionStartTtlSeconds: 900,
       executionStatusRateLimitRequests: 120,
       executionStatusRateLimitWindowSeconds: 60,
@@ -52,6 +56,9 @@ describe('configuration parsing', () => {
       host: '127.0.0.1',
       logLevel: 'info',
       port: 3001,
+      requestTimeoutMs: 10_000,
+      shutdownGracePeriodMs: 15_000,
+      trustedProxyCidrs: [],
     });
     expect(Object.isFrozen(web)).toBe(true);
     expect(Object.isFrozen(gateway)).toBe(true);
@@ -204,6 +211,107 @@ describe('configuration parsing', () => {
         DEV_AUTH_ENABLED: 'false',
         NODE_ENV: 'production',
         WEB_ORIGIN: 'http://bastion.example',
+      }),
+    ).toThrow(ConfigurationError);
+  });
+
+  it('accepts only explicit distinct production origins and a named deployment', () => {
+    const production = {
+      ...validEnvironment,
+      BASTION_DEPLOYMENT_ENVIRONMENT: 'staging-eu',
+      DEV_AUTH_ENABLED: 'false',
+      GATEWAY_ORIGIN: 'https://api.bastion.example',
+      GATEWAY_CORS_ORIGINS: 'none',
+      MARKETING_ORIGIN: 'https://bastion.example',
+      NODE_ENV: 'production',
+      TRUSTED_PROXY_CIDRS: 'none',
+      WEB_ORIGIN: 'https://app.bastion.example',
+    };
+    expect(parseWebConfig(production)).toMatchObject({
+      deploymentEnvironment: 'staging-eu',
+      origin: 'https://app.bastion.example',
+    });
+    expect(parseGatewayConfig(production)).toMatchObject({
+      gatewayOrigin: 'https://api.bastion.example',
+      trustedProxyCidrs: [],
+    });
+    for (const update of [
+      { BASTION_DEPLOYMENT_ENVIRONMENT: undefined },
+      { LOG_LEVEL: 'trace' },
+      { MARKETING_ORIGIN: 'https://app.bastion.example' },
+      { WEB_ORIGIN: 'https://127.0.0.1' },
+      { WEB_ORIGIN: 'https://[::1]' },
+      { WEB_ORIGIN: 'https://tenant.localhost' },
+    ]) {
+      expect(() => parseWebConfig({ ...production, ...update })).toThrow(ConfigurationError);
+    }
+    expect(() => parseGatewayConfig({ ...production, TRUSTED_PROXY_CIDRS: undefined })).toThrow(
+      ConfigurationError,
+    );
+    expect(() => parseGatewayConfig({ ...production, GATEWAY_CORS_ORIGINS: undefined })).toThrow(
+      ConfigurationError,
+    );
+  });
+
+  it('validates trusted proxy CIDRs and keeps browser CORS disabled', () => {
+    expect(
+      parseGatewayConfig({
+        ...validEnvironment,
+        TRUSTED_PROXY_CIDRS: '10.0.0.0/8,2001:db8::/32',
+      }).trustedProxyCidrs,
+    ).toEqual(['10.0.0.0/8', '2001:db8::/32']);
+    expect(() =>
+      parseGatewayConfig({ ...validEnvironment, TRUSTED_PROXY_CIDRS: '10.0.0.0/33' }),
+    ).toThrow(ConfigurationError);
+    expect(() => parseGatewayConfig({ ...validEnvironment, GATEWAY_CORS_ORIGINS: '*' })).toThrow(
+      ConfigurationError,
+    );
+  });
+
+  it('requires verified database TLS and separate migration credentials in production', () => {
+    const productionDatabase = {
+      DATABASE_TLS_MODE: 'verify-full',
+      DATABASE_URL: 'postgresql://runtime:synthetic-secret@postgres.internal/bastion',
+      NODE_ENV: 'production',
+    };
+    expect(parseDatabaseConfig(productionDatabase)).toMatchObject({
+      poolMax: 10,
+      tlsMode: 'verify-full',
+    });
+    expect(
+      parseMigrationDatabaseConfig({
+        DATABASE_TLS_MODE: 'verify-full',
+        MIGRATION_DATABASE_URL: 'postgresql://migrator:synthetic-secret@postgres.internal/bastion',
+        NODE_ENV: 'production',
+      }).databaseUrl,
+    ).toContain('migrator');
+    expect(() =>
+      parseDatabaseConfig({
+        ...productionDatabase,
+        MIGRATION_DATABASE_URL: 'postgresql://migrator:synthetic-secret@postgres.internal/bastion',
+      }),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseMigrationDatabaseConfig({
+        ...productionDatabase,
+        MIGRATION_DATABASE_URL: 'postgresql://migrator:synthetic-secret@postgres.internal/bastion',
+      }),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseDatabaseConfig({ ...productionDatabase, DATABASE_TLS_MODE: 'disable' }),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseMigrationDatabaseConfig({
+        DATABASE_TLS_MODE: 'verify-full',
+        MIGRATION_DATABASE_URL: undefined,
+        NODE_ENV: 'production',
+      }),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseDatabaseConfig({
+        ...productionDatabase,
+        DATABASE_URL:
+          'postgresql://runtime:synthetic-secret@postgres.internal/bastion?sslmode=require',
       }),
     ).toThrow(ConfigurationError);
   });

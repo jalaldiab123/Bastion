@@ -2,11 +2,18 @@
   "name": "@bastion/db",
   "version": "0.0.0",
   "private": true,
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "exports": {
     ".": {
       "types": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./development-seed": {
+      "types": "./src/development-seed.ts",
+      "default": "./dist/development-seed.js"
     }
   },
   "scripts": {
@@ -14,6 +21,8 @@
     "db:check": "node dist/check-cli.js",
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config drizzle.config.ts",
+    "db:migrate:runtime": "node dist/migrate-cli.js",
+    "production:smoke": "node dist/production-smoke-cli.js",
     "db:seed:development": "node dist/seed-development-cli.js",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "lint": "eslint .",

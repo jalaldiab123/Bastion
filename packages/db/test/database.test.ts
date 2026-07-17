@@ -28,7 +28,13 @@ describe('database connectivity helper', () => {
   it('handles unexpected idle pool errors without exposing the error object', async () => {
     const onUnexpectedPoolError = vi.fn();
     const database = createDatabase(
-      { databaseUrl: 'postgresql://local:local@127.0.0.1:5432/local' },
+      {
+        connectionTimeoutMs: 3_000,
+        databaseUrl: 'postgresql://local:local@127.0.0.1:5432/local',
+        idleTimeoutMs: 30_000,
+        poolMax: 10,
+        tlsMode: 'disable',
+      },
       { onUnexpectedPoolError },
     );
 
