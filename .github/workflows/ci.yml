@@ -11,7 +11,10 @@ permissions:
 jobs:
   dependency-review:
     name: Dependency review
-    if: github.event_name == 'pull_request'
+    # Private repositories require GitHub Advanced Security for dependency review.
+    # Keep the pinned review active wherever GitHub provides the feature without
+    # introducing a paid service as part of Phase 9.1.
+    if: ${{ github.event_name == 'pull_request' && github.event.repository.private == false }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
