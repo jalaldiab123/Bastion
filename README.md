@@ -1,10 +1,10 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. The implementation is complete through the merged
-**Phase 8.5 premium two-site product refresh**, including the Phase 8 governed-history,
-observability, incident, and telemetry-control foundation. It remains an unfinished development
-build, not a production-ready product.
+audit platform for enterprise AI agents. Product implementation is complete through the merged
+**Phase 8.6 pre-Phase 9 hardening** checkpoint. Phase 9.1 now adds a local, provider-neutral
+production infrastructure and operational foundation. It remains an unfinished pre-pilot build,
+not a production-ready or externally deployed product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
 development identities, verifier-backed server sessions, login/logout, organization bootstrap and
@@ -101,6 +101,26 @@ for the public website. No documentation, status, trust, internal-admin, or sepa
 website is introduced. Phase 8.5 changes presentation only: database schema, runtime contracts,
 credential behavior, policy semantics, approvals, execution reporting, tenant isolation, and RBAC
 remain unchanged.
+
+## Production foundation
+
+Phase 9.1 preserves three externally routed services: `bastion.ai` for marketing,
+`app.bastion.ai` for the private control plane, and `api.bastion.ai` for the agent gateway. Expected
+traffic flows through reviewed DNS/TLS termination and a load balancer to separate OCI containers;
+web and gateway connect to private PostgreSQL. A distinct one-off migration image uses separate
+migration credentials. Runtime services never apply migrations during startup.
+
+The root `Dockerfile` contains pinned, non-root `web`, `gateway`, `marketing`, and `migration`
+targets. `pnpm production:simulate` validates them in an isolated local Compose project with
+temporary synthetic TLS and credentials, a disposable database volume, separate database roles,
+outage/recovery checks, and cleanup. This is a validation harness, not a production orchestrator,
+public deployment, or hosting-provider choice.
+
+Production configuration rejects development authentication, demo mode, insecure or conflicting
+public origins, ambiguous proxy/CORS settings, unverified database TLS, missing database
+credentials, unsafe logging levels, and invalid pool/timeout bounds. Production human identity is
+not implemented until Phase 9.2, so the foundation is not yet a usable customer deployment. See
+[`docs/operations/`](docs/operations/) for the provider-neutral deployment and incident runbooks.
 
 ## Local demo workspace
 
@@ -201,15 +221,18 @@ arbitrary JSON.
 
 ## Health endpoints
 
-| Service | Liveness               | Readiness               |
-| ------- | ---------------------- | ----------------------- |
-| Web     | `GET /api/health/live` | `GET /api/health/ready` |
-| Gateway | `GET /health/live`     | `GET /health/ready`     |
+| Service   | Liveness               | Readiness               |
+| --------- | ---------------------- | ----------------------- |
+| Web       | `GET /api/health/live` | `GET /api/health/ready` |
+| Gateway   | `GET /health/live`     | `GET /health/ready`     |
+| Marketing | `GET /api/health/live` | `GET /api/health/ready` |
 
-Liveness confirms only that the process is running. Readiness runs a bounded PostgreSQL `SELECT 1`
-check and returns HTTP `200` with `postgres: "up"` or HTTP `503` with `postgres: "down"`. Responses
-contain only service name, status, UTC timestamp, and dependency status—never connection details or
-database errors.
+Liveness confirms only that the process is running. Private web and gateway readiness run a bounded
+PostgreSQL `SELECT 1` check and return HTTP `200` with `postgres: "up"` or HTTP `503` with
+`postgres: "down"`. Public marketing readiness validates its public-only startup configuration and
+process availability without importing or connecting to the database. Responses contain only
+service name, status, UTC timestamp, and dependency status when applicable—never connection details
+or database errors.
 
 The gateway accepts or generates `x-request-id`, limits general request bodies to 1 MiB and
 authorization bodies to 32 KiB, limits URLs to 2,048 characters, and uses 10-second
@@ -231,24 +254,28 @@ status uses the separate `EXECUTION_STATUS_RATE_LIMIT_REQUESTS` and
 
 ## Commands
 
-| Command                    | Purpose                                                            |
-| -------------------------- | ------------------------------------------------------------------ |
-| `pnpm dev`                 | Start package watchers, both websites, and the gateway             |
-| `pnpm build`               | Build every meaningful workspace for production                    |
-| `pnpm lint`                | Run shared ESLint checks                                           |
-| `pnpm format`              | Format repository files with Prettier                              |
-| `pnpm format:check`        | Verify formatting without changes                                  |
-| `pnpm typecheck`           | Run strict TypeScript in every meaningful workspace                |
-| `pnpm test`                | Build shared packages and run database-free unit tests             |
-| `pnpm test:integration`    | Run explicitly local/CI PostgreSQL integration tests               |
-| `pnpm run ci`              | Run formatting, linting, types, unit/integration tests, and builds |
-| `pnpm infra:up`            | Start and wait for local PostgreSQL                                |
-| `pnpm infra:down`          | Remove the local container/network but preserve its named volume   |
-| `pnpm infra:logs`          | Follow PostgreSQL logs                                             |
-| `pnpm db:generate`         | Generate reviewed Drizzle SQL from the technical schema            |
-| `pnpm db:migrate`          | Apply committed Drizzle migrations                                 |
-| `pnpm db:seed:development` | Idempotently seed identities and the synthetic demo workspace      |
-| `pnpm db:check`            | Run a sanitized database connectivity probe                        |
+| Command                      | Purpose                                                            |
+| ---------------------------- | ------------------------------------------------------------------ |
+| `pnpm dev`                   | Start package watchers, both websites, and the gateway             |
+| `pnpm build`                 | Build every meaningful workspace for production                    |
+| `pnpm lint`                  | Run shared ESLint checks                                           |
+| `pnpm format`                | Format repository files with Prettier                              |
+| `pnpm format:check`          | Verify formatting without changes                                  |
+| `pnpm typecheck`             | Run strict TypeScript in every meaningful workspace                |
+| `pnpm test`                  | Build shared packages and run database-free unit tests             |
+| `pnpm test:integration`      | Run explicitly local/CI PostgreSQL integration tests               |
+| `pnpm run ci`                | Run formatting, linting, types, unit/integration tests, and builds |
+| `pnpm infra:up`              | Start and wait for local PostgreSQL                                |
+| `pnpm infra:down`            | Remove the local container/network but preserve its named volume   |
+| `pnpm infra:logs`            | Follow PostgreSQL logs                                             |
+| `pnpm db:generate`           | Generate reviewed Drizzle SQL from the technical schema            |
+| `pnpm db:migrate`            | Apply committed Drizzle migrations                                 |
+| `pnpm db:seed:development`   | Idempotently seed identities and the synthetic demo workspace      |
+| `pnpm db:check`              | Run a sanitized database connectivity probe                        |
+| `pnpm db:migrate:production` | Run committed migrations with the separate migration URL           |
+| `pnpm db:roles:provision`    | Apply reviewed database privilege-group templates                  |
+| `pnpm production:check`      | Check container, repository-secret, and production boundaries      |
+| `pnpm production:simulate`   | Run and clean the isolated local production-like harness           |
 
 In pnpm 11, bare `pnpm ci` is a package-manager alias for frozen dependency installation. Use
 `pnpm run ci` for Bastion's verification suite. GitHub Actions explicitly uses
@@ -358,11 +385,13 @@ pnpm exec vitest run apps/gateway/test/execution-socket.integration.test.ts \
 - [Phase 7 execution reporting](docs/PHASE_7_EXECUTION_REPORTING.md)
 - [Phase 8 history, observability, incidents, and data controls](docs/PHASE_8_HISTORY_OBSERVABILITY_INCIDENTS_DATA_CONTROLS.md)
 - [Phase 8.5 premium two-site refresh](docs/PHASE_8_5_PREMIUM_TWO_SITE_REFRESH.md)
+- [Phase 8.6 pre-Phase 9 hardening](docs/PHASE_8_6_PRE_PHASE_9_HARDENING.md)
+- [Phase 9.1 production foundation](docs/PHASE_9_1_PRODUCTION_FOUNDATION.md)
+- [Production operations runbooks](docs/operations/)
 - [Runtime API](docs/API.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 8 derives a governed lifecycle and bounded analysis from committed records, adds manual
-incidents, and governs new optional telemetry. It does not execute tools, independently verify
-outcomes, issue permits, add SDK behavior, automate alerts/remediation, enforce retention/export, or
-begin Phase 9 as incidental follow-up work.
+Phase 9.1 adds deployable foundations only. It does not execute tools, independently verify
+outcomes, issue permits, add production identity, SDK behavior, automate alerts/remediation, enforce
+retention/export, create external infrastructure, or begin Phase 9.2 as incidental follow-up work.

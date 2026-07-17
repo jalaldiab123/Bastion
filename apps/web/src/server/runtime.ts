@@ -16,6 +16,7 @@ export function getWebRuntime(): WebRuntime {
 
   const config = parseWebConfig(process.env);
   const logger = createLogger({
+    deploymentEnvironment: config.deploymentEnvironment,
     environment: config.environment,
     level: config.logLevel,
     service: 'bastion-web',

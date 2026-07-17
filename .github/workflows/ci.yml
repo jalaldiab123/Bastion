@@ -9,6 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  dependency-review:
+    name: Dependency review
+    # Private repositories require GitHub Advanced Security for dependency review.
+    # Keep the pinned review active wherever GitHub provides the feature without
+    # introducing a paid service as part of Phase 9.1.
+    if: ${{ github.event_name == 'pull_request' && github.event.repository.private == false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
+
   verify:
     name: Verify Bastion
     runs-on: ubuntu-latest
@@ -49,15 +65,15 @@ jobs:
       WEB_ORIGIN: http://127.0.0.1:3000
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
         with:
           run_install: false
 
       - name: Install Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -73,6 +89,12 @@ jobs:
 
       - name: Seed synthetic development identities
         run: pnpm db:seed:development
+
+      - name: Verify migration drift
+        run: pnpm db:generate && git diff --exit-code -- packages/db/drizzle
+
+      - name: Verify production and secret boundaries
+        run: pnpm production:check
 
       - name: Check formatting
         run: pnpm format:check
@@ -91,3 +113,39 @@ jobs:
 
       - name: Build production applications
         run: pnpm build
+
+      - name: Restore framework-generated declarations and verify worktree
+        run: |
+          git restore -- apps/web/next-env.d.ts apps/marketing/next-env.d.ts
+          git diff --exit-code
+
+  containers:
+    name: Verify production containers
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - name: Build production image targets
+        run: |
+          for target in web gateway marketing migration; do
+            docker build --provenance=false --build-arg BASTION_BUILD_ID="${GITHUB_SHA}" --target "${target}" --tag "bastion-${target}:ci" .
+            first_image_id="$(docker image inspect --format '{{.Id}}' "bastion-${target}:ci")"
+            docker build --provenance=false --build-arg BASTION_BUILD_ID="${GITHUB_SHA}" --target "${target}" --tag "bastion-${target}:ci-repeat" .
+            repeat_image_id="$(docker image inspect --format '{{.Id}}' "bastion-${target}:ci-repeat")"
+            test "${first_image_id}" = "${repeat_image_id}"
+          done
+
+      - name: Inspect runtime image boundaries
+        run: |
+          test "$(docker image inspect --format '{{.Config.User}}' bastion-web:ci)" = "1000:1000"
+          test "$(docker image inspect --format '{{.Config.User}}' bastion-gateway:ci)" = "1000:1000"
+          test "$(docker image inspect --format '{{.Config.User}}' bastion-marketing:ci)" = "1000:1000"
+          test "$(docker image inspect --format '{{.Config.User}}' bastion-migration:ci)" = "1000:1000"
+          docker run --rm --entrypoint node bastion-web:ci -e "const f=require('node:fs'),p=require('node:path');let bad=false;function w(d){for(const e of f.readdirSync(d,{withFileTypes:true})){const q=p.join(d,e.name);if(e.isDirectory()){if(['test','tests','__tests__','@types'].includes(e.name))bad=true;w(q)}else if(/\.(?:map|d\.ts|ts|tsx|cts|mts)$/.test(q))bad=true}}w('/app');process.exit(bad||f.existsSync('/app/.git')||f.existsSync('/app/.env')||f.existsSync('/app/node_modules/vitest')||f.existsSync('/app/node_modules/drizzle-kit')?1:0)"
+          docker run --rm --entrypoint node bastion-gateway:ci -e "const f=require('node:fs'),p=require('node:path');let bad=false;function w(d){for(const e of f.readdirSync(d,{withFileTypes:true})){const q=p.join(d,e.name);if(e.isDirectory()){if(['test','tests','__tests__','@types','.turbo','drizzle'].includes(e.name))bad=true;w(q)}else if(/\.(?:map|d\.ts|ts|tsx|cts|mts)$/.test(q)||/\/(?:migrate-cli|seed-development-cli|production-smoke-cli|check-cli)\.js$/.test(q))bad=true}}w('/app');process.exit(bad||f.existsSync('/app/.git')||f.existsSync('/app/.env')||f.existsSync('/app/node_modules/vitest')||f.existsSync('/app/node_modules/drizzle-kit')?1:0)"
+          docker run --rm --entrypoint node bastion-marketing:ci -e "const f=require('node:fs'),p=require('node:path');let bad=false;function w(d){for(const e of f.readdirSync(d,{withFileTypes:true})){const q=p.join(d,e.name);if(e.isDirectory()){if(['test','tests','__tests__','@types'].includes(e.name))bad=true;w(q)}else if(/\.(?:map|d\.ts|ts|tsx|cts|mts)$/.test(q))bad=true}}w('/app');process.exit(bad||f.existsSync('/app/.git')||f.existsSync('/app/.env')||f.existsSync('/app/node_modules/vitest')||f.existsSync('/app/node_modules/drizzle-kit')?1:0)"
+          docker run --rm --entrypoint node bastion-migration:ci -e "const f=require('node:fs'),p=require('node:path');let bad=false;function w(d){for(const e of f.readdirSync(d,{withFileTypes:true})){const q=p.join(d,e.name);if(e.isDirectory()){if(['test','tests','__tests__','@types','.turbo'].includes(e.name))bad=true;w(q)}else if(/\.(?:map|d\.ts|ts|tsx|cts|mts)$/.test(q))bad=true}}w('/app');process.exit(bad||f.existsSync('/app/.env')||f.existsSync('/app/node_modules/drizzle-kit')?1:0)"

@@ -154,5 +154,22 @@ Phase 8 implements the bounded Milestone 8 investigation slice: a governed lifec
 existing committed records, SQL-derived observability, manual versioned incidents, environment
 controls for new optional telemetry, and role-based sensitive-value omission. It does not add a
 parallel history projection, automatic alerts/incidents, retention/deletion/export enforcement, or
-independent execution verification. SDKs, native integrations, advanced analytics/automation, and
-production/pilot hardening remain later milestones.
+independent execution verification. Phase 8.5 provides the premium two-site presentation and Phase
+8.6 hardens cross-phase clock, rollback, historical deadline, and assurance boundaries.
+
+Phase 9 is intentionally split into five reviewed checkpoints:
+
+1. **Phase 9.1:** production infrastructure and operational foundation.
+2. **Phase 9.2:** production human authentication, account recovery, invitations, MFA foundation,
+   and enterprise identity preparation.
+3. **Phase 9.3:** Python SDK, TypeScript SDK, integration examples, and developer tooling.
+4. **Phase 9.4:** retention, deletion, exports, backups, monitoring, operational security, and
+   capacity validation.
+5. **Phase 9.5:** customer onboarding, pilot documentation, support operations, final security
+   review, and pilot-readiness gate.
+
+Phase 9.1 is the current implementation gate. It adds fail-closed production configuration, pinned
+non-root OCI targets, distinct migration/runtime database boundaries, graceful lifecycle controls,
+secure HTTP/logging defaults, hardened CI, runbooks, and an isolated local production simulation.
+It does not create external infrastructure, production human identity, SDKs, backup/monitoring
+evidence, or a pilot-readiness claim. Phases 9.2–9.5 remain unimplemented.

@@ -197,7 +197,10 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** Vulnerable dependencies, CI artifacts, environment configuration, or privileged deployment changes alter authorization behavior.
 - **Affected assets:** All service code, policy evaluation, secrets, decisions, audit.
-- **Planned mitigation:** Pinned lockfile later; minimal reviewed dependencies; strict config validation; protected CI/review practices; separate migration/deployment identity; build/test/security scanning; version/commit in telemetry and decision engine version.
+- **Planned mitigation:** Pinned lockfile and package manager; exact container base digest; full-SHA
+  GitHub Actions; minimal reviewed dependencies; strict production configuration; separate
+  migration/runtime identities; repository secret/artifact checks; build, test, migration-drift, and
+  container-boundary validation.
 - **Residual risk:** Maintainer/CI compromise, malicious upstream, misconfigured deployment, and zero-days.
 - **Deferred work:** Provenance/SBOM/signing, hermetic builds, dependency policy, runtime integrity controls, external assessment.
 
@@ -225,9 +228,9 @@ Each entry states the planned MVP control. “Deferred” items are not silently
   in PostgreSQL before a bounded limit; stable time/ID cursors; one fresh PostgreSQL timestamp and a
   repeatable-read transaction per response; corrupted relationships fail to `unavailable` or safe
   not-found; two-tenant and boundary tests.
-- **Residual risk:** Complex joins can contain implementation defects, and Phase 7 records do not
-  preserve the historical allow TTL configuration.
-- **Deferred work:** Pilot-scale query review, stored configuration provenance, PostgreSQL RLS
+- **Residual risk:** Complex joins can contain implementation defects; legacy pre-migration allow
+  decisions lack a provable deadline and therefore render as unavailable rather than inferred.
+- **Deferred work:** Pilot-scale query review, broader configuration provenance, PostgreSQL RLS
   evaluation, and independent tenant-isolation testing.
 
 ### T21 — Incident text or optional telemetry disclosure (I/E)

@@ -49,10 +49,11 @@ import {
   users,
 } from './schema.js';
 import { DEVELOPMENT_USERS } from './seed-development.js';
-
-export const DEVELOPMENT_DEMO_IDENTITY_EMAIL = 'owner@bastion.local';
-export const DEVELOPMENT_DEMO_ORGANIZATION_ID = '60000000-0000-4000-8000-000000000001';
-export const DEVELOPMENT_DEMO_ORGANIZATION_SLUG = 'northstar-labs-demo';
+import {
+  DEVELOPMENT_DEMO_IDENTITY_EMAIL,
+  DEVELOPMENT_DEMO_ORGANIZATION_ID,
+  DEVELOPMENT_DEMO_ORGANIZATION_SLUG,
+} from './development-demo.js';
 
 const OWNER_ID = DEVELOPMENT_USERS[0].id;
 const DEMO_ENVIRONMENTS = {

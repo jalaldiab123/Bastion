@@ -11,10 +11,29 @@ import {
 import { createLogger } from '@bastion/observability';
 
 import { buildServer } from './app.js';
+import { createServiceLifecycle } from './lifecycle.js';
+
+async function withinShutdownDeadline(
+  operation: Promise<void>,
+  milliseconds: number,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      operation,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('shutdown deadline exceeded')), milliseconds);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 async function main(): Promise<void> {
   const config = parseGatewayConfig(process.env);
   const logger = createLogger({
+    deploymentEnvironment: config.deploymentEnvironment,
     environment: config.environment,
     level: config.logLevel,
     service: 'bastion-gateway',
@@ -22,6 +41,7 @@ async function main(): Promise<void> {
   const database = createDatabase(parseDatabaseConfig(process.env), {
     onUnexpectedPoolError: () => logger.warn('database pool connection lost'),
   });
+  const lifecycle = createServiceLifecycle();
   const server = buildServer({
     authenticateAgent: (rawToken) => authenticateAgentCredential(database, rawToken),
     authorizeAgent: ({ body, idempotencyKey, rawToken }) =>
@@ -52,6 +72,7 @@ async function main(): Promise<void> {
         windowSeconds: config.executionStatusRateLimitWindowSeconds,
       }),
     logger,
+    lifecycle,
     reportExecutionResult: ({ body, executionId, idempotencyKey, rawToken }) =>
       reportAgentExecutionResult(database, rawToken, executionId, idempotencyKey, body, {
         maximumRequests: config.executionWriteRateLimitRequests,
@@ -75,14 +96,25 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
+    lifecycle.beginShutdown();
     logger.info({ signal }, 'gateway shutdown started');
-    await server.close();
-    await database.close();
-    logger.info({ signal }, 'gateway shutdown completed');
+    try {
+      await withinShutdownDeadline(
+        (async () => {
+          await server.close();
+          await database.close();
+        })(),
+        config.shutdownGracePeriodMs,
+      );
+      logger.info({ signal }, 'gateway shutdown completed');
+    } catch {
+      logger.fatal({ signal }, 'gateway shutdown deadline exceeded');
+      process.exit(1);
+    }
   };
 
-  process.once('SIGINT', () => void shutdown('SIGINT'));
-  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT').catch(() => (process.exitCode = 1)));
+  process.once('SIGTERM', () => void shutdown('SIGTERM').catch(() => (process.exitCode = 1)));
 
   try {
     await server.listen({ host: config.host, port: config.port });

@@ -13,7 +13,6 @@ import {
   createDatabase,
   createDevelopmentSession,
   createOrganization,
-  DEVELOPMENT_USERS,
   disableUser,
   environments,
   findDevelopmentIdentity,
@@ -22,11 +21,11 @@ import {
   recordDevelopmentLoginFailure,
   resolveSession,
   revokeSession,
-  seedDevelopmentUsers,
   users,
   userSessions,
   type DatabaseRuntime,
 } from '../src/index.js';
+import { DEVELOPMENT_USERS, seedDevelopmentUsers } from '../src/development-seed.js';
 
 describe.sequential('Checkpoint 2A PostgreSQL foundation', () => {
   let database: DatabaseRuntime;

@@ -1,0 +1,138 @@
+name: bastion-production-simulation
+
+x-database-environment: &database-environment
+  BASTION_DEPLOYMENT_ENVIRONMENT: production-simulation
+  DATABASE_CONNECTION_TIMEOUT_MS: '3000'
+  DATABASE_IDLE_TIMEOUT_MS: '30000'
+  DATABASE_POOL_MAX: '10'
+  DATABASE_TLS_CA_FILE: /run/bastion/postgres-ca.crt
+  DATABASE_TLS_MODE: verify-full
+  NODE_ENV: production
+
+services:
+  postgres:
+    image: postgres:18.4-alpine
+    entrypoint: ['/bin/sh', '/bastion-bootstrap/postgres-entrypoint.sh']
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/var/lib/postgresql/server.crt
+      - -c
+      - ssl_key_file=/var/lib/postgresql/server.key
+    environment:
+      MIGRATION_DATABASE_PASSWORD: ${MIGRATION_DATABASE_PASSWORD}
+      POSTGRES_DB: bastion_production_simulation
+      POSTGRES_PASSWORD: ${DATABASE_ADMIN_PASSWORD}
+      POSTGRES_USER: bastion_admin
+      RUNTIME_DATABASE_PASSWORD: ${RUNTIME_DATABASE_PASSWORD}
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U bastion_admin -d bastion_production_simulation']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    ports:
+      - '127.0.0.1:${PRODUCTION_SIMULATION_POSTGRES_PORT:-55432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ${BASTION_PRODUCTION_SIMULATION_CERT_DIR}:/cert-source:ro
+      - ../postgres/roles.sql:/bastion-bootstrap/roles.sql:ro
+      - ./postgres-entrypoint.sh:/bastion-bootstrap/postgres-entrypoint.sh:ro
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/10-bastion-roles.sh:ro
+
+  migration:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: migration
+    environment:
+      <<: *database-environment
+      MIGRATION_DATABASE_URL: postgresql://bastion_migrator:${MIGRATION_DATABASE_PASSWORD}@postgres:5432/bastion_production_simulation
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ${BASTION_PRODUCTION_SIMULATION_CERT_DIR}/ca.crt:/run/bastion/postgres-ca.crt:ro
+
+  web:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: web
+    environment:
+      <<: *database-environment
+      APPROVAL_VALIDITY_TTL_SECONDS: '900'
+      BASTION_DEMO_MODE: 'false'
+      DATABASE_URL: postgresql://bastion_runtime:${RUNTIME_DATABASE_PASSWORD}@postgres:5432/bastion_production_simulation
+      DEV_AUTH_ENABLED: 'false'
+      EXECUTION_START_TTL_SECONDS: '900'
+      LOG_LEVEL: info
+      MARKETING_ORIGIN: https://bastion.test
+      PORT: '3000'
+      SHUTDOWN_GRACE_PERIOD_MS: '15000'
+      WEB_ORIGIN: https://app.bastion.test
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    ports:
+      - '127.0.0.1:${PRODUCTION_SIMULATION_WEB_PORT:-3100}:3000'
+    stop_grace_period: 20s
+    volumes:
+      - ${BASTION_PRODUCTION_SIMULATION_CERT_DIR}/ca.crt:/run/bastion/postgres-ca.crt:ro
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: gateway
+    environment:
+      <<: *database-environment
+      APPROVAL_PENDING_TTL_SECONDS: '3600'
+      APPROVAL_STATUS_RATE_LIMIT_REQUESTS: '120'
+      APPROVAL_STATUS_RATE_LIMIT_WINDOW_SECONDS: '60'
+      AUTHORIZATION_RATE_LIMIT_REQUESTS: '60'
+      AUTHORIZATION_RATE_LIMIT_WINDOW_SECONDS: '60'
+      DATABASE_URL: postgresql://bastion_runtime:${RUNTIME_DATABASE_PASSWORD}@postgres:5432/bastion_production_simulation
+      EXECUTION_START_TTL_SECONDS: '900'
+      EXECUTION_STATUS_RATE_LIMIT_REQUESTS: '120'
+      EXECUTION_STATUS_RATE_LIMIT_WINDOW_SECONDS: '60'
+      EXECUTION_WRITE_RATE_LIMIT_REQUESTS: '60'
+      EXECUTION_WRITE_RATE_LIMIT_WINDOW_SECONDS: '60'
+      GATEWAY_CORS_ORIGINS: none
+      GATEWAY_HOST: 0.0.0.0
+      GATEWAY_ORIGIN: https://api.bastion.test
+      GATEWAY_PORT: '3001'
+      LOG_LEVEL: info
+      MARKETING_ORIGIN: https://bastion.test
+      REQUEST_TIMEOUT_MS: '10000'
+      SHUTDOWN_GRACE_PERIOD_MS: '15000'
+      TRUSTED_PROXY_CIDRS: none
+      WEB_ORIGIN: https://app.bastion.test
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    ports:
+      - '127.0.0.1:${PRODUCTION_SIMULATION_GATEWAY_PORT:-3101}:3001'
+    stop_grace_period: 20s
+    volumes:
+      - ${BASTION_PRODUCTION_SIMULATION_CERT_DIR}/ca.crt:/run/bastion/postgres-ca.crt:ro
+
+  marketing:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: marketing
+      args:
+        NEXT_PUBLIC_BASTION_APP_URL: https://app.bastion.test
+    environment:
+      MARKETING_ORIGIN: https://bastion.test
+      NEXT_PUBLIC_BASTION_APP_URL: https://app.bastion.test
+      NODE_ENV: production
+      PORT: '3002'
+    ports:
+      - '127.0.0.1:${PRODUCTION_SIMULATION_MARKETING_PORT:-3102}:3002'
+    stop_grace_period: 20s
+
+volumes:
+  postgres-data:

@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** Evolving MVP architecture; implementation complete through merged Phase 8.5
+**Status:** Evolving pre-pilot architecture; product implementation complete through merged Phase 8.6, with Phase 9.1 deployment foundations implemented locally
 
 ## Guiding decisions
 
@@ -241,16 +241,23 @@ application updates/deletes to audit rows where feasible; archival, integrity ch
 WORM storage, and customer export remain future hardening. We therefore describe audit as
 structured and append-only-oriented, not immutable.
 
-## Deployment assumptions
+## Deployment foundation
 
-- Initially one region and one environment per deployment tier, behind managed TLS/load balancing.
-- Separate stateless web and gateway processes/images, scaling independently; PostgreSQL is managed or equivalently backed up and encrypted.
-- Separate service identities and least-privilege database roles are preferred, with migrations run by a distinct controlled identity.
+- Three stateless service images are externally routed independently: marketing at `bastion.ai`,
+  private web at `app.bastion.ai`, and the gateway API at `api.bastion.ai`. A reviewed edge
+  terminates TLS, preserves the public Host header, and forwards only to the relevant service.
+- PostgreSQL remains private. Web and gateway use a runtime DML identity; a distinct one-off job uses
+  migration credentials. Ordinary service startup never applies migrations.
+- Production images are pinned, multi-stage, standalone/production-only, and run as a numeric
+  non-root user. Compose is an isolated local validation harness, not a production orchestrator.
 - Secrets live in a deployment secret manager, never repository files or image layers. Phase 3
   bearer verifiers have no pepper under ADR 0011; future verifier changes require versioning and migration.
 - Egress from the gateway is restricted; it has no need to reach customer tools. The demo has no real payment network access.
 - Observability receives redacted structured data. Access, retention, alerting, backups, restore testing, RPO/RTO, and incident response must be defined before staging/pilot.
-- Docker Compose is for local dependencies, not production orchestration. GitHub Actions will lint, type-check, test, scan, and build in later milestones.
+- GitHub Actions lint, type-check, test, scan repository boundaries, verify migration drift, build all
+  application workspaces, and inspect production container targets. External deployment,
+  production identity, backup evidence, monitoring, capacity validation, and pilot readiness remain
+  later Phase 9 work.
 
 ## Explicit MVP non-goals
 

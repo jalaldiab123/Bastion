@@ -15,6 +15,7 @@ const config: GatewayConfig = Object.freeze({
   approvalStatusRateLimitWindowSeconds: 60,
   authorizationRateLimitRequests: 60,
   authorizationRateLimitWindowSeconds: 60,
+  deploymentEnvironment: 'test',
   environment: 'test',
   executionStartTtlSeconds: 900,
   executionStatusRateLimitRequests: 120,
@@ -24,6 +25,9 @@ const config: GatewayConfig = Object.freeze({
   host: '127.0.0.1',
   logLevel: 'silent',
   port: 3001,
+  requestTimeoutMs: 10_000,
+  shutdownGracePeriodMs: 15_000,
+  trustedProxyCidrs: Object.freeze([]),
 });
 
 type SocketResponse = Readonly<{

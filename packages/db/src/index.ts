@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 
@@ -28,12 +30,22 @@ export function createDatabase(
   config: DatabaseConfig,
   options: DatabaseRuntimeOptions = {},
 ): DatabaseRuntime {
+  const ssl =
+    config.tlsMode === 'verify-full'
+      ? {
+          ...(config.tlsCaFile === undefined
+            ? {}
+            : { ca: readFileSync(config.tlsCaFile, { encoding: 'utf8' }) }),
+          rejectUnauthorized: true,
+        }
+      : false;
   const pool = new Pool({
     allowExitOnIdle: true,
     connectionString: config.databaseUrl,
-    connectionTimeoutMillis: 3_000,
-    idleTimeoutMillis: 30_000,
-    max: 10,
+    connectionTimeoutMillis: config.connectionTimeoutMs,
+    idleTimeoutMillis: config.idleTimeoutMs,
+    max: config.poolMax,
+    ssl,
   });
   pool.on('error', () => options.onUnexpectedPoolError?.());
   const db = drizzle(pool, { schema });
@@ -94,5 +106,4 @@ export {
   type ExecutionStatusOperationResult,
 } from './executions.js';
 export * from './schema.js';
-export * from './seed-development.js';
-export * from './seed-demo.js';
+export * from './development-demo.js';
