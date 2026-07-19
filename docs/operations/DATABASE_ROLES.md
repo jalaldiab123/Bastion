@@ -22,3 +22,8 @@ or placed in process arguments.
 
 Apply roles before the migration job, test runtime access without DDL, rotate generated LOGIN-role
 passwords through the secret manager, and revoke compromised credentials immediately.
+
+The Phase 9.2 owner-bootstrap command intentionally requires `MIGRATION_DATABASE_URL` because it
+creates the first pending organization before any tenant administrator exists. Run it as a reviewed
+one-off task, never from a runtime service. Ordinary login, invitation acceptance, MFA, recovery,
+and session operations use only the runtime role and cannot apply schema changes.

@@ -1,6 +1,6 @@
 # Phase 9.1: Production infrastructure and operational foundation
 
-**Status:** Implemented locally; not committed or deployed
+**Status:** Committed and merged through PR #13; not deployed
 
 Phase 9.1 makes the repository deployable and operable without changing Bastion's product
 contracts. It does not make Bastion production-ready, create external infrastructure, or provide
@@ -17,7 +17,8 @@ production human authentication.
 5. **Phase 9.5:** customer onboarding, pilot documentation, support operations, final security
    review, and the pilot-readiness gate.
 
-Only Phase 9.1 is implemented here.
+Phase 9.1 is the merged deployment foundation. Phase 9.2 builds production human authentication on
+top of it without changing these runtime boundaries.
 
 ## Deployment contract
 
@@ -51,7 +52,7 @@ logging, ambiguous proxy configuration, and migration credentials in runtime con
 ADR 0009's opaque session design is unchanged. Bastion does not add an unused session signing
 secret: session tokens retain at least 256 bits of entropy, only their verifier is stored, and the
 production cookie contract remains `Secure`, `HttpOnly`, `SameSite=Lax`, and `Path=/`. Selecting
-and integrating a production human identity provider and its secrets is Phase 9.2.
+human identity implementation arrived in Phase 9.2; enterprise IdP integration remains deferred.
 
 ## Lifecycle and health
 

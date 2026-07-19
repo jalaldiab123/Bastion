@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 export * from './phase8.js';
 
-export const USER_STATUSES = ['active', 'disabled'] as const;
-export const ORGANIZATION_STATUSES = ['active', 'disabled'] as const;
+export const USER_STATUSES = ['pending_verification', 'active', 'disabled'] as const;
+export const ORGANIZATION_STATUSES = ['pending', 'active', 'disabled'] as const;
 export const MEMBERSHIP_ROLES = ['owner', 'admin', 'security_admin', 'operator', 'viewer'] as const;
 export const MEMBERSHIP_STATUSES = ['active', 'inactive'] as const;
 export const ENVIRONMENT_TYPES = ['sandbox', 'staging', 'production', 'custom'] as const;
@@ -16,6 +16,43 @@ export const APPROVAL_EFFECTIVE_STATUSES = ['pending', 'approved', 'rejected', '
 export const APPROVAL_RESOLUTION_OUTCOMES = ['approved', 'rejected'] as const;
 export const EXECUTION_OUTCOMES = ['succeeded', 'failed'] as const;
 export const EXECUTION_STATUSES = ['started', ...EXECUTION_OUTCOMES] as const;
+export const HUMAN_AUTHENTICATION_METHODS = [
+  'development',
+  'password',
+  'password_mfa',
+  'password_recovery',
+] as const;
+export const HUMAN_TOKEN_STATES = ['active', 'consumed', 'revoked'] as const;
+export const HUMAN_INVITATION_SOURCES = ['bootstrap', 'member'] as const;
+export const HUMAN_PRE_AUTH_CHALLENGE_TYPES = [
+  'mfa_login',
+  'invitation_exchange',
+  'password_reset_exchange',
+  'verification_exchange',
+] as const;
+export const HUMAN_AUTH_RATE_SCOPES = [
+  'login_account',
+  'login_network',
+  'mfa_challenge',
+  'recovery_code',
+  'forgot_password_account',
+  'forgot_password_network',
+  'password_reset',
+  'verification_resend',
+  'invitation_manage',
+  'invitation_accept',
+] as const;
+export const HUMAN_SESSION_REVOCATION_REASONS = [
+  'logout',
+  'user_revoked',
+  'revoke_all',
+  'password_reset',
+  'password_change',
+  'mfa_change',
+  'account_disabled',
+  'membership_disabled',
+  'rotation',
+] as const;
 
 export type UserStatus = (typeof USER_STATUSES)[number];
 export type OrganizationStatus = (typeof ORGANIZATION_STATUSES)[number];
@@ -31,6 +68,11 @@ export type ApprovalEffectiveStatus = (typeof APPROVAL_EFFECTIVE_STATUSES)[numbe
 export type ApprovalResolutionOutcome = (typeof APPROVAL_RESOLUTION_OUTCOMES)[number];
 export type ExecutionOutcome = (typeof EXECUTION_OUTCOMES)[number];
 export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number];
+export type HumanAuthenticationMethod = (typeof HUMAN_AUTHENTICATION_METHODS)[number];
+export type HumanAuthRateScope = (typeof HUMAN_AUTH_RATE_SCOPES)[number];
+export type HumanInvitationSource = (typeof HUMAN_INVITATION_SOURCES)[number];
+export type HumanPreAuthChallengeType = (typeof HUMAN_PRE_AUTH_CHALLENGE_TYPES)[number];
+export type HumanSessionRevocationReason = (typeof HUMAN_SESSION_REVOCATION_REASONS)[number];
 
 function containsAsciiControlCharacter(value: string): boolean {
   for (const character of value) {

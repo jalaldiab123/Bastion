@@ -17,16 +17,41 @@ import { authorizeTenantMutation } from './tenant-access.js';
 
 export type OrganizationChoice = Readonly<{ id: string; name: string; slug: string }>;
 
+function databaseDate(value: Date | string): Date {
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(parsed.getTime())) throw new Error('invalid database timestamp');
+  return parsed;
+}
+
 export async function listAvailableOrganizations(
   database: DatabaseRuntime,
   context: SessionContext,
-  now: Date = new Date(),
+  _now: Date = new Date(),
 ): Promise<readonly OrganizationChoice[]> {
+  void _now;
   return database.db.transaction(async (transaction) => {
-    const activeSession = await transaction.execute<{ id: string }>(
-      sql`select ${userSessions.id} as "id" from ${users} inner join ${userSessions} on ${userSessions.userId} = ${users.id} where ${users.id} = ${context.userId} and ${users.status} = 'active' and ${userSessions.id} = ${context.sessionId} and ${userSessions.revokedAt} is null and ${userSessions.expiresAt} > ${now} for share of ${users}, ${userSessions}`,
+    const activeSession = await transaction.execute<{
+      expiresAt: Date | string;
+      idleExpiresAt: Date | string;
+      revokedAt: Date | null;
+    }>(
+      sql`select ${userSessions.expiresAt} as "expiresAt", ${userSessions.idleExpiresAt} as "idleExpiresAt", ${userSessions.revokedAt} as "revokedAt" from ${users} inner join ${userSessions} on ${userSessions.userId} = ${users.id} where ${users.id} = ${context.userId} and ${users.status} = 'active' and ${userSessions.id} = ${context.sessionId} for share of ${users}, ${userSessions}`,
     );
-    if (activeSession.rows.length !== 1) throw new DomainError('unauthenticated');
+    const databaseTimestamp = (
+      await transaction.execute<{ now: Date | string }>(sql`select clock_timestamp() as "now"`)
+    ).rows[0]?.now;
+    const session = activeSession.rows[0];
+    const currentTime =
+      databaseTimestamp === undefined ? undefined : databaseDate(databaseTimestamp);
+    if (
+      currentTime === undefined ||
+      session === undefined ||
+      session.revokedAt !== null ||
+      databaseDate(session.expiresAt) <= currentTime ||
+      databaseDate(session.idleExpiresAt) <= currentTime
+    ) {
+      throw new DomainError('unauthenticated');
+    }
     return transaction
       .select({ id: organizations.id, name: organizations.name, slug: organizations.slug })
       .from(organizations)
@@ -48,8 +73,9 @@ export async function switchActiveOrganization(
   context: SessionContext,
   organizationId: string,
   requestId: string,
-  now: Date = new Date(),
+  _now: Date = new Date(),
 ): Promise<void> {
+  void _now;
   await database.db.transaction(async (transaction) => {
     const scope = await transaction.execute<{ id: string; role: string }>(
       sql`select ${organizations.id} as "id", ${organizationMemberships.role} as "role" from ${organizations} inner join ${organizationMemberships} on ${organizationMemberships.organizationId} = ${organizations.id} and ${organizationMemberships.userId} = ${context.userId} and ${organizationMemberships.status} = 'active' where ${organizations.id} = ${organizationId} and ${organizations.status} = 'active' for update of ${organizations}, ${organizationMemberships}`,
@@ -60,12 +86,30 @@ export async function switchActiveOrganization(
       sql`select ${users.id} as "id" from ${users} where ${users.id} = ${context.userId} and ${users.status} = 'active' for update`,
     );
     if (user.rows.length !== 1) throw new DomainError('unauthenticated');
-    const session = await transaction.execute<{ activeOrganizationId: string | null }>(
-      sql`select ${userSessions.activeOrganizationId} as "activeOrganizationId" from ${userSessions} where ${userSessions.id} = ${context.sessionId} and ${userSessions.userId} = ${context.userId} and ${userSessions.revokedAt} is null and ${userSessions.expiresAt} > ${now} for update`,
+    const session = await transaction.execute<{
+      activeOrganizationId: string | null;
+      expiresAt: Date | string;
+      idleExpiresAt: Date | string;
+      revokedAt: Date | null;
+    }>(
+      sql`select ${userSessions.activeOrganizationId} as "activeOrganizationId", ${userSessions.expiresAt} as "expiresAt", ${userSessions.idleExpiresAt} as "idleExpiresAt", ${userSessions.revokedAt} as "revokedAt" from ${userSessions} where ${userSessions.id} = ${context.sessionId} and ${userSessions.userId} = ${context.userId} for update`,
     );
-    if (session.rows.length !== 1) throw new DomainError('unauthenticated');
+    const databaseTimestamp = (
+      await transaction.execute<{ now: Date | string }>(sql`select clock_timestamp() as "now"`)
+    ).rows[0]?.now;
+    const sessionRow = session.rows[0];
+    const now = databaseTimestamp === undefined ? undefined : databaseDate(databaseTimestamp);
+    if (
+      now === undefined ||
+      sessionRow === undefined ||
+      sessionRow.revokedAt !== null ||
+      databaseDate(sessionRow.expiresAt) <= now ||
+      databaseDate(sessionRow.idleExpiresAt) <= now
+    ) {
+      throw new DomainError('unauthenticated');
+    }
     requirePermission(role, 'organization:switch');
-    if (session.rows[0]?.activeOrganizationId === organizationId) return;
+    if (sessionRow.activeOrganizationId === organizationId) return;
 
     await transaction
       .update(userSessions)

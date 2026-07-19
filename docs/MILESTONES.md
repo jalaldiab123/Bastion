@@ -168,8 +168,10 @@ Phase 9 is intentionally split into five reviewed checkpoints:
 5. **Phase 9.5:** customer onboarding, pilot documentation, support operations, final security
    review, and pilot-readiness gate.
 
-Phase 9.1 is the current implementation gate. It adds fail-closed production configuration, pinned
-non-root OCI targets, distinct migration/runtime database boundaries, graceful lifecycle controls,
-secure HTTP/logging defaults, hardened CI, runbooks, and an isolated local production simulation.
-It does not create external infrastructure, production human identity, SDKs, backup/monitoring
-evidence, or a pilot-readiness claim. Phases 9.2–9.5 remain unimplemented.
+Phase 9.2 is the current implementation gate. Phase 9.1 merged fail-closed production
+configuration, pinned non-root OCI targets, distinct migration/runtime database boundaries,
+graceful lifecycle controls, secure HTTP/logging defaults, hardened CI, runbooks, and an isolated
+local production simulation. Phase 9.2 adds invitation-only password authentication, verifier-only
+recovery and invitation tokens, TOTP MFA, server-side session controls, and SMTP delivery. It does
+not create external infrastructure, enterprise SSO, SDKs, backup/monitoring evidence, or a
+pilot-readiness claim. Phases 9.3–9.5 remain unimplemented.

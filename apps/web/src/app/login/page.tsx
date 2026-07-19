@@ -31,24 +31,47 @@ export default async function LoginPage({
           Operate agent identities, policy, approvals, governed history, incidents, and telemetry
           controls from one tenant-scoped workspace.
         </p>
-        <p className="warning" role="status">
-          Development-only authentication. This is not enterprise identity or production login.
-        </p>
-        {!runtime.config.developmentAuthEnabled ? (
-          <p>Development authentication is disabled.</p>
+        {runtime.config.humanAuthenticationMode === 'password' ? (
+          <>
+            <p className="auth-note">Invitation-only access for Bastion customer organizations.</p>
+            <form action="/api/auth/password/login" method="post">
+              <label htmlFor="email">Work email</label>
+              <input autoComplete="username" id="email" name="email" required type="email" />
+              <label htmlFor="password">Password</label>
+              <input
+                autoComplete="current-password"
+                id="password"
+                maxLength={256}
+                name="password"
+                required
+                type="password"
+              />
+              <button type="submit">Sign in securely</button>
+            </form>
+            <a className="text-link" href="/forgot-password">
+              Forgot your password?
+            </a>
+          </>
+        ) : runtime.config.developmentAuthEnabled ? (
+          <>
+            <p className="warning" role="status">
+              Development-only authentication. This is not production login.
+            </p>
+            <form action="/api/auth/development/login" method="post">
+              <label htmlFor="email">Synthetic development user</label>
+              <select id="email" name="email" required>
+                <option value="">Select a user</option>
+                {identities.map((identity) => (
+                  <option key={identity.userId} value={identity.normalizedEmail}>
+                    {identity.displayName} ({identity.normalizedEmail})
+                  </option>
+                ))}
+              </select>
+              <button type="submit">Continue to control plane</button>
+            </form>
+          </>
         ) : (
-          <form action="/api/auth/development/login" method="post">
-            <label htmlFor="email">Synthetic development user</label>
-            <select id="email" name="email" required>
-              <option value="">Select a user</option>
-              {identities.map((identity) => (
-                <option key={identity.userId} value={identity.normalizedEmail}>
-                  {identity.displayName} ({identity.normalizedEmail})
-                </option>
-              ))}
-            </select>
-            <button type="submit">Continue to control plane</button>
-          </form>
+          <p>Authentication is not available in this environment.</p>
         )}
         {error !== undefined ? (
           <p role="alert">Sign-in failed. Check the selection and retry.</p>

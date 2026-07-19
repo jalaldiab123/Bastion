@@ -257,9 +257,13 @@ describe.sequential('Phase 7 execution reporting integration', () => {
     ]);
     await database.db.insert(userSessions).values({
       activeOrganizationId: organizationId,
+      authenticatedAt: now,
+      authenticationMethod: 'development',
+      clientLabel: 'Phase 7 test session',
       createdAt: now,
       expiresAt: new Date(now.getTime() + 60 * 60 * 1_000),
       id: sessionId,
+      idleExpiresAt: new Date(now.getTime() + 60 * 60 * 1_000),
       lastUsedAt: now,
       revokedAt: null,
       tokenVerifier: digest(sessionId).toString('hex'),

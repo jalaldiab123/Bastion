@@ -25,6 +25,10 @@ It may not import private configuration/services.
 
 Production rejects local/IP/plain-HTTP origins, development authentication, demo mode, missing
 database credentials, non-verifying database TLS, ambiguous proxy/CORS settings, and debug/trace
-logging. ADR 0009 sessions have no configurable signing secret; the opaque 256-bit token verifier
-and fixed secure cookie attributes remain the security boundary until Phase 9.2 selects the human
-identity integration.
+logging. Password mode additionally requires `HUMAN_AUTH_MODE=password`, a dedicated
+`AUTH_RATE_LIMIT_SECRET`, bounded `AUTH_RATE_LIMIT_REQUESTS` and
+`AUTH_RATE_LIMIT_WINDOW_SECONDS`, bounded session/token TTLs, `MFA_ENCRYPTION_ACTIVE_KEY_ID`, the complete
+`MFA_ENCRYPTION_KEYS` keyring, and authenticated TLS SMTP configuration (`SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS_MODE`, `MAIL_FROM`, and the reviewed CA file where
+needed). ADR 0009 sessions have no configurable signing secret; the opaque 256-bit token verifier
+and fixed secure cookie attributes remain the security boundary.

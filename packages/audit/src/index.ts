@@ -48,12 +48,28 @@ export const PHASE_8_EVENT_TYPES = [
   'data_controls.updated',
 ] as const;
 
+export const PHASE_9_2_EVENT_TYPES = [
+  'auth.password_login_succeeded',
+  'auth.password_login_failed',
+  'auth.password_reset_completed',
+  'auth.password_changed',
+  'auth.mfa_enabled',
+  'auth.mfa_disabled',
+  'auth.mfa_recovery_regenerated',
+  'auth.recovery_code_used',
+  'invitation.created',
+  'invitation.resent',
+  'invitation.revoked',
+  'invitation.accepted',
+] as const;
+
 export const ADMINISTRATIVE_EVENT_TYPES = [
   ...PHASE_2A_EVENT_TYPES,
   ...CHECKPOINT_2B_EVENT_TYPES,
   ...PHASE_3_EVENT_TYPES,
   ...PHASE_4_EVENT_TYPES,
   ...PHASE_8_EVENT_TYPES,
+  ...PHASE_9_2_EVENT_TYPES,
 ] as const;
 export type AdministrativeAuditEventType = (typeof ADMINISTRATIVE_EVENT_TYPES)[number];
 export type Phase2AAuditEventType = (typeof PHASE_2A_EVENT_TYPES)[number];
@@ -120,6 +136,18 @@ const EVENT_METADATA_KEYS = Object.freeze({
     'approvalAllowedCount',
     'approvalBlockedCount',
   ],
+  'auth.password_login_succeeded': ['authenticationMethod'],
+  'auth.password_login_failed': [],
+  'auth.password_reset_completed': [],
+  'auth.password_changed': [],
+  'auth.mfa_enabled': [],
+  'auth.mfa_disabled': [],
+  'auth.mfa_recovery_regenerated': [],
+  'auth.recovery_code_used': [],
+  'invitation.created': ['role', 'source'],
+  'invitation.resent': ['role'],
+  'invitation.revoked': ['role'],
+  'invitation.accepted': ['role'],
 } satisfies Readonly<Record<AdministrativeAuditEventType, readonly string[]>>);
 
 export function createAdministrativeAuditMetadata(
@@ -169,6 +197,18 @@ export const ADMINISTRATIVE_EVENT_LABELS = Object.freeze({
   'incident.severity_changed': 'Incident severity changed',
   'incident.action_linked': 'Governed action linked to incident',
   'data_controls.updated': 'Telemetry data controls updated',
+  'auth.password_login_succeeded': 'Signed in with password',
+  'auth.password_login_failed': 'Password sign-in failed',
+  'auth.password_reset_completed': 'Password reset completed',
+  'auth.password_changed': 'Password changed',
+  'auth.mfa_enabled': 'MFA enabled',
+  'auth.mfa_disabled': 'MFA disabled',
+  'auth.mfa_recovery_regenerated': 'MFA recovery codes regenerated',
+  'auth.recovery_code_used': 'Recovery code used',
+  'invitation.created': 'Invitation created',
+  'invitation.resent': 'Invitation resent',
+  'invitation.revoked': 'Invitation revoked',
+  'invitation.accepted': 'Invitation accepted',
 } satisfies Readonly<Record<AdministrativeAuditEventType, string>>);
 
 export function isAdministrativeEventType(value: string): value is AdministrativeAuditEventType {

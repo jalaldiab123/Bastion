@@ -119,13 +119,13 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
         </div>
         <AppNavigation groups={navigationGroups} />
         <div className="app-sidebar__footer">
-          <div className="current-user">
+          <Link className="current-user" href="/account/security">
             <span aria-hidden="true">{session.displayName.slice(0, 1).toUpperCase()}</span>
             <div>
               <strong>{session.displayName}</strong>
               <small>{session.role.replaceAll('_', ' ')}</small>
             </div>
-          </div>
+          </Link>
           <form action="/api/auth/logout" method="post">
             <button className="button-icon" title="Sign out" type="submit">
               <span className="sr-only">Sign out</span>↗

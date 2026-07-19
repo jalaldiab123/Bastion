@@ -3,6 +3,13 @@ export async function register(): Promise<void> {
     const { getWebRuntime } = await import('./server/runtime');
     const { webLifecycle } = await import('./server/lifecycle');
     const runtime = getWebRuntime();
+    if (runtime.config.humanAuthenticationMode === 'password') {
+      const { validateConfiguredMfaKeyIds } = await import('@bastion/db');
+      await validateConfiguredMfaKeyIds(
+        runtime.database,
+        new Set(runtime.humanAuth.mfaEncryptionKeys.keys()),
+      );
+    }
     let shuttingDown = false;
     const withinDeadline = async (operation: Promise<void>): Promise<void> => {
       let timer: NodeJS.Timeout | undefined;

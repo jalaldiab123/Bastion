@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   check,
   boolean,
+  bigint,
   customType,
   foreignKey,
   index,
@@ -37,6 +38,11 @@ import {
   INCIDENT_EVENT_TYPES,
   INCIDENT_SEVERITIES,
   INCIDENT_STATUSES,
+  HUMAN_AUTHENTICATION_METHODS,
+  HUMAN_AUTH_RATE_SCOPES,
+  HUMAN_INVITATION_SOURCES,
+  HUMAN_PRE_AUTH_CHALLENGE_TYPES,
+  HUMAN_SESSION_REVOCATION_REASONS,
   TELEMETRY_CAPTURE_MODES,
   TELEMETRY_KEY_DISPOSITIONS,
   TELEMETRY_METADATA_CATEGORIES,
@@ -78,6 +84,23 @@ export const telemetryKeyDispositionEnum = pgEnum(
   'telemetry_key_disposition',
   TELEMETRY_KEY_DISPOSITIONS,
 );
+export const humanAuthenticationMethodEnum = pgEnum(
+  'human_authentication_method',
+  HUMAN_AUTHENTICATION_METHODS,
+);
+export const humanAuthRateScopeEnum = pgEnum('human_auth_rate_scope', HUMAN_AUTH_RATE_SCOPES);
+export const humanInvitationSourceEnum = pgEnum(
+  'human_invitation_source',
+  HUMAN_INVITATION_SOURCES,
+);
+export const humanPreAuthChallengeTypeEnum = pgEnum(
+  'human_pre_auth_challenge_type',
+  HUMAN_PRE_AUTH_CHALLENGE_TYPES,
+);
+export const humanSessionRevocationReasonEnum = pgEnum(
+  'human_session_revocation_reason',
+  HUMAN_SESSION_REVOCATION_REASONS,
+);
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => 'bytea',
@@ -92,12 +115,15 @@ export const users = pgTable(
   'users',
   {
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    displayEmail: varchar('display_email', { length: 320 }),
     displayName: varchar('display_name', { length: 120 }).notNull(),
     id: uuid('id').primaryKey(),
     identityProvider: varchar('identity_provider', { length: 32 }).notNull(),
     identitySubject: varchar('identity_subject', { length: 128 }).notNull(),
+    emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
     normalizedEmail: varchar('normalized_email', { length: 320 }).notNull(),
     status: userStatusEnum('status').notNull(),
+    securityUpdatedAt: timestamp('security_updated_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   },
   (table) => [
@@ -106,6 +132,14 @@ export const users = pgTable(
     check(
       'users_normalized_email_check',
       sql`${table.normalizedEmail} = lower(btrim(${table.normalizedEmail}))`,
+    ),
+    check(
+      'users_display_email_check',
+      sql`${table.displayEmail} is null or ${table.displayEmail} = btrim(${table.displayEmail})`,
+    ),
+    check(
+      'users_local_password_state_check',
+      sql`${table.identityProvider} <> 'local_password' or (${table.displayEmail} is not null and ${table.securityUpdatedAt} is not null)`,
     ),
   ],
 );
@@ -1160,17 +1194,274 @@ export const telemetryDataControlKeys = pgTable(
   ],
 );
 
+export const humanPasswordCredentials = pgTable(
+  'human_password_credentials',
+  {
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    passwordHash: varchar('password_hash', { length: 512 }).notNull(),
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    check(
+      'human_password_credentials_hash_check',
+      sql`char_length(${table.passwordHash}) between 80 and 512 and ${table.passwordHash} like '$argon2id$%'`,
+    ),
+  ],
+);
+
+function humanOneTimeTokenTable(name: string, userForeignKeyName: string) {
+  return pgTable(
+    name,
+    {
+      consumedAt: timestamp('consumed_at', { withTimezone: true }),
+      createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+      expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+      id: uuid('id').primaryKey(),
+      revokedAt: timestamp('revoked_at', { withTimezone: true }),
+      tokenVerifier: bytea('token_verifier').notNull(),
+      userId: uuid('user_id').notNull(),
+    },
+    (table) => [
+      foreignKey({
+        columns: [table.userId],
+        foreignColumns: [users.id],
+        name: userForeignKeyName,
+      }).onDelete('restrict'),
+      uniqueIndex(`${name}_verifier_unique`).on(table.tokenVerifier),
+      index(`${name}_user_state_idx`).on(table.userId, table.consumedAt, table.revokedAt),
+      check(`${name}_verifier_length_check`, sql`octet_length(${table.tokenVerifier}) = 32`),
+      check(`${name}_expiry_check`, sql`${table.expiresAt} > ${table.createdAt}`),
+      check(
+        `${name}_terminal_state_check`,
+        sql`not (${table.consumedAt} is not null and ${table.revokedAt} is not null)`,
+      ),
+    ],
+  );
+}
+
+export const emailVerificationTokens = humanOneTimeTokenTable(
+  'email_verification_tokens',
+  'email_verification_tokens_user_fk',
+);
+
+export const passwordResetTokens = humanOneTimeTokenTable(
+  'password_reset_tokens',
+  'password_reset_tokens_user_fk',
+);
+
+export const organizationInvitations = pgTable(
+  'organization_invitations',
+  {
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    acceptedByUserId: uuid('accepted_by_user_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    id: uuid('id').primaryKey(),
+    invitedByUserId: uuid('invited_by_user_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    normalizedEmail: varchar('normalized_email', { length: 320 }).notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    role: membershipRoleEnum('role').notNull(),
+    source: humanInvitationSourceEnum('source').notNull(),
+    tokenVerifier: bytea('token_verifier').notNull(),
+    tokenVersion: integer('token_version').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    unique('organization_invitations_org_id_unique').on(table.organizationId, table.id),
+    foreignKey({
+      columns: [table.organizationId, table.acceptedByUserId],
+      foreignColumns: [organizationMemberships.organizationId, organizationMemberships.userId],
+      name: 'organization_invitations_accepted_membership_fk',
+    }).onDelete('restrict'),
+    uniqueIndex('organization_invitations_verifier_unique').on(table.tokenVerifier),
+    uniqueIndex('organization_invitations_one_pending_email_unique')
+      .on(table.organizationId, table.normalizedEmail)
+      .where(sql`${table.acceptedAt} is null and ${table.revokedAt} is null`),
+    index('organization_invitations_org_state_idx').on(
+      table.organizationId,
+      table.acceptedAt,
+      table.revokedAt,
+      table.expiresAt,
+    ),
+    check(
+      'organization_invitations_email_check',
+      sql`${table.normalizedEmail} = lower(btrim(${table.normalizedEmail}))`,
+    ),
+    check(
+      'organization_invitations_source_check',
+      sql`(${table.source} = 'bootstrap' and ${table.invitedByUserId} is null and ${table.role} = 'owner') or (${table.source} = 'member' and ${table.invitedByUserId} is not null)`,
+    ),
+    check(
+      'organization_invitations_acceptance_check',
+      sql`(${table.acceptedAt} is null and ${table.acceptedByUserId} is null) or (${table.acceptedAt} is not null and ${table.acceptedByUserId} is not null)`,
+    ),
+    check(
+      'organization_invitations_terminal_state_check',
+      sql`not (${table.acceptedAt} is not null and ${table.revokedAt} is not null)`,
+    ),
+    check(
+      'organization_invitations_verifier_length_check',
+      sql`octet_length(${table.tokenVerifier}) = 32`,
+    ),
+    check('organization_invitations_expiry_check', sql`${table.expiresAt} > ${table.createdAt}`),
+    check('organization_invitations_version_check', sql`${table.tokenVersion} > 0`),
+  ],
+);
+
+export const humanMfaCredentials = pgTable(
+  'human_mfa_credentials',
+  {
+    authenticationTag: bytea('authentication_tag').notNull(),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    encryptedSecret: bytea('encrypted_secret').notNull(),
+    envelopeVersion: smallint('envelope_version').notNull(),
+    keyId: varchar('key_id', { length: 32 }).notNull(),
+    lastAcceptedStep: bigint('last_accepted_step', { mode: 'number' }),
+    nonce: bytea('nonce').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    check('human_mfa_credentials_envelope_version_check', sql`${table.envelopeVersion} = 1`),
+    check('human_mfa_credentials_nonce_length_check', sql`octet_length(${table.nonce}) = 12`),
+    check(
+      'human_mfa_credentials_tag_length_check',
+      sql`octet_length(${table.authenticationTag}) = 16`,
+    ),
+    check(
+      'human_mfa_credentials_secret_length_check',
+      sql`octet_length(${table.encryptedSecret}) between 20 and 128`,
+    ),
+    check('human_mfa_credentials_key_id_check', sql`${table.keyId} ~ '^[a-z][a-z0-9_-]{0,31}$'`),
+  ],
+);
+
+export const humanMfaRecoveryCodes = pgTable(
+  'human_mfa_recovery_codes',
+  {
+    batchId: uuid('batch_id').notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    id: uuid('id').primaryKey(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    verifier: bytea('verifier').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    unique('human_mfa_recovery_codes_user_verifier_unique').on(table.userId, table.verifier),
+    index('human_mfa_recovery_codes_user_batch_idx').on(table.userId, table.batchId),
+    check(
+      'human_mfa_recovery_codes_verifier_length_check',
+      sql`octet_length(${table.verifier}) = 32`,
+    ),
+    check(
+      'human_mfa_recovery_codes_terminal_state_check',
+      sql`not (${table.consumedAt} is not null and ${table.revokedAt} is not null)`,
+    ),
+  ],
+);
+
+export const humanPreAuthenticationChallenges = pgTable(
+  'human_pre_authentication_challenges',
+  {
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    failureCount: smallint('failure_count').notNull(),
+    id: uuid('id').primaryKey(),
+    invitationId: uuid('invitation_id').references(() => organizationInvitations.id, {
+      onDelete: 'restrict',
+    }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    tokenVerifier: bytea('token_verifier').notNull(),
+    type: humanPreAuthChallengeTypeEnum('type').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    uniqueIndex('human_pre_authentication_challenges_verifier_unique').on(table.tokenVerifier),
+    index('human_pre_authentication_challenges_user_state_idx').on(
+      table.userId,
+      table.type,
+      table.consumedAt,
+      table.revokedAt,
+    ),
+    check(
+      'human_pre_authentication_challenges_subject_check',
+      sql`(${table.type} = 'invitation_exchange' and ${table.invitationId} is not null and ${table.userId} is null) or (${table.type} <> 'invitation_exchange' and ${table.userId} is not null and ${table.invitationId} is null)`,
+    ),
+    check(
+      'human_pre_authentication_challenges_verifier_length_check',
+      sql`octet_length(${table.tokenVerifier}) = 32`,
+    ),
+    check(
+      'human_pre_authentication_challenges_terminal_state_check',
+      sql`not (${table.consumedAt} is not null and ${table.revokedAt} is not null)`,
+    ),
+    check(
+      'human_pre_authentication_challenges_failure_count_check',
+      sql`${table.failureCount} between 0 and 20`,
+    ),
+    check(
+      'human_pre_authentication_challenges_expiry_check',
+      sql`${table.expiresAt} > ${table.createdAt}`,
+    ),
+  ],
+);
+
+export const humanAuthenticationRateLimits = pgTable(
+  'human_authentication_rate_limits',
+  {
+    keyDigest: bytea('key_digest').notNull(),
+    requestCount: smallint('request_count').notNull(),
+    scope: humanAuthRateScopeEnum('scope').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.scope, table.keyDigest] }),
+    check(
+      'human_authentication_rate_limits_digest_length_check',
+      sql`octet_length(${table.keyDigest}) = 32`,
+    ),
+    check(
+      'human_authentication_rate_limits_count_check',
+      sql`${table.requestCount} between 1 and 1000`,
+    ),
+  ],
+);
+
 export const userSessions = pgTable(
   'user_sessions',
   {
     activeOrganizationId: uuid('active_organization_id').references(() => organizations.id, {
       onDelete: 'restrict',
     }),
+    authenticatedAt: timestamp('authenticated_at', { withTimezone: true }).notNull(),
+    authenticationMethod: humanAuthenticationMethodEnum('authentication_method').notNull(),
+    clientLabel: varchar('client_label', { length: 80 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     id: uuid('id').primaryKey(),
+    idleExpiresAt: timestamp('idle_expires_at', { withTimezone: true }).notNull(),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }).notNull(),
+    mfaVerifiedAt: timestamp('mfa_verified_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedReason: humanSessionRevocationReasonEnum('revoked_reason'),
     tokenVerifier: varchar('token_verifier', { length: 64 }).notNull(),
     verifierVersion: smallint('verifier_version').notNull(),
     userId: uuid('user_id')
@@ -1184,6 +1475,14 @@ export const userSessions = pgTable(
     index('user_sessions_active_org_idx').on(table.activeOrganizationId),
     check('user_sessions_verifier_length_check', sql`char_length(${table.tokenVerifier}) = 64`),
     check('user_sessions_verifier_version_check', sql`${table.verifierVersion} = 1`),
+    check(
+      'user_sessions_revocation_state_check',
+      sql`(${table.revokedAt} is null and ${table.revokedReason} is null) or (${table.revokedAt} is not null and ${table.revokedReason} is not null)`,
+    ),
+    check(
+      'user_sessions_time_check',
+      sql`${table.expiresAt} > ${table.createdAt} and ${table.idleExpiresAt} > ${table.createdAt} and ${table.authenticatedAt} >= ${table.createdAt}`,
+    ),
     foreignKey({
       columns: [table.activeOrganizationId, table.userId],
       foreignColumns: [organizationMemberships.organizationId, organizationMemberships.userId],

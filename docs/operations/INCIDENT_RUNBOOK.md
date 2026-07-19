@@ -22,6 +22,12 @@ Do not log or reproduce the token. Revoke affected agent credentials or sessions
 or deployment credentials through their owner systems, inspect redacted operational evidence, and
 assume copied bearer material is compromised.
 
+For a human account, revoke affected sessions, require password reset when password compromise is
+possible, and regenerate MFA recovery codes when recovery material may be exposed. Do not disable
+MFA as an administrative bypass. If an MFA encryption key or authentication-rate HMAC key is
+exposed, remove traffic, preserve restricted evidence, rotate through the reviewed keyring/secret
+procedure, and verify every stored MFA key ID remains resolvable before restart.
+
 ## Suspected tenant-isolation issue
 
 Stop affected routes or deployment, preserve database and application evidence with restricted

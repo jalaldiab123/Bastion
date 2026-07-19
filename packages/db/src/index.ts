@@ -59,6 +59,7 @@ export function createDatabase(
 }
 
 export * from './domain.js';
+export * from './human-auth.js';
 export * from './agents.js';
 export * from './agent-authentication.js';
 export * from './database-safety.js';

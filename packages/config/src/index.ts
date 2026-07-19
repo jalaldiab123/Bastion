@@ -33,6 +33,10 @@ const deploymentEnvironmentSchema = z
 const millisecondsSchema = (minimum: number, maximum: number, fallback: number) =>
   z.coerce.number().int().min(minimum).max(maximum).default(fallback);
 const databaseTlsModeSchema = z.enum(['disable', 'verify-full']).default('disable');
+const humanAuthenticationModeSchema = z.enum(['disabled', 'development', 'password']);
+const base64UrlKeySchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
+const secondsSchema = (minimum: number, maximum: number, fallback: number) =>
+  z.coerce.number().int().min(minimum).max(maximum).default(fallback);
 
 function isProductionOrigin(value: string): boolean {
   const url = new URL(value);
@@ -82,11 +86,45 @@ const webSchema = baseSchema.extend({
   APPROVAL_VALIDITY_TTL_SECONDS: approvalValidityTtlSchema,
   BASTION_DEMO_MODE: booleanEnvironmentSchema.optional().default(false),
   DEV_AUTH_ENABLED: booleanEnvironmentSchema,
+  HUMAN_AUTH_MODE: humanAuthenticationModeSchema.optional(),
   EXECUTION_START_TTL_SECONDS: executionStartTtlSchema,
   MARKETING_ORIGIN: z.url().optional(),
   PORT: portSchema,
   SHUTDOWN_GRACE_PERIOD_MS: millisecondsSchema(1_000, 120_000, 15_000),
+  TRUSTED_PROXY_CIDRS: z.string().trim().default('none'),
   WEB_ORIGIN: z.url(),
+});
+
+const humanAuthSchema = z.object({
+  AUTH_RATE_LIMIT_REQUESTS: z.coerce.number().int().min(1).max(1_000).default(10),
+  AUTH_RATE_LIMIT_SECRET: base64UrlKeySchema.optional(),
+  AUTH_RATE_LIMIT_WINDOW_SECONDS: secondsSchema(1, 3_600, 900),
+  EMAIL_VERIFICATION_TTL_SECONDS: secondsSchema(300, 604_800, 86_400),
+  HUMAN_AUTH_MODE: humanAuthenticationModeSchema,
+  INVITATION_TTL_SECONDS: secondsSchema(3_600, 1_209_600, 259_200),
+  MFA_CHALLENGE_TTL_SECONDS: secondsSchema(60, 1_800, 300),
+  MFA_ENCRYPTION_ACTIVE_KEY_ID: z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]{0,31}$/u)
+    .optional(),
+  MFA_ENCRYPTION_KEYS: z.string().min(1).max(4_096).optional(),
+  PASSWORD_RESET_TTL_SECONDS: secondsSchema(300, 86_400, 1_800),
+  RECENT_AUTHENTICATION_TTL_SECONDS: secondsSchema(60, 3_600, 600),
+  SESSION_ABSOLUTE_TTL_SECONDS: secondsSchema(900, 604_800, 28_800),
+  SESSION_IDLE_TTL_SECONDS: secondsSchema(300, 86_400, 1_800),
+});
+
+const mailSchema = z.object({
+  MAIL_FROM: z.string().email().max(320),
+  NODE_ENV: nodeEnvironmentSchema,
+  SMTP_CONNECTION_TIMEOUT_MS: millisecondsSchema(500, 30_000, 5_000),
+  SMTP_HOST: z.string().trim().min(1).max(255),
+  SMTP_PASSWORD: z.string().min(1).max(1_024).optional(),
+  SMTP_PORT: portSchema,
+  SMTP_SEND_TIMEOUT_MS: millisecondsSchema(500, 60_000, 10_000),
+  SMTP_TLS_MODE: z.enum(['implicit', 'starttls', 'none']),
+  SMTP_TLS_CA_FILE: z.string().trim().min(1).max(1_024).optional(),
+  SMTP_USERNAME: z.string().min(1).max(320).optional(),
 });
 
 const gatewaySchema = baseSchema.extend({
@@ -149,11 +187,41 @@ export type WebConfig = BaseConfig &
     demoModeEnabled: boolean;
     developmentAuthEnabled: boolean;
     executionStartTtlSeconds: number;
+    humanAuthenticationMode: 'development' | 'disabled' | 'password';
     marketingOrigin?: string;
     origin: string;
     port: number;
     shutdownGracePeriodMs: number;
+    trustedProxyCidrs: readonly string[];
   }>;
+
+export type HumanAuthConfig = Readonly<{
+  absoluteSessionTtlSeconds: number;
+  activeMfaEncryptionKeyId?: string;
+  emailVerificationTtlSeconds: number;
+  invitationTtlSeconds: number;
+  mfaChallengeTtlSeconds: number;
+  mfaEncryptionKeys: ReadonlyMap<string, Buffer>;
+  mode: 'development' | 'disabled' | 'password';
+  passwordResetTtlSeconds: number;
+  rateLimitRequests: number;
+  rateLimitSecret?: Buffer;
+  rateLimitWindowSeconds: number;
+  recentAuthenticationTtlSeconds: number;
+  sessionIdleTtlSeconds: number;
+}>;
+
+export type MailConfig = Readonly<{
+  connectionTimeoutMs: number;
+  from: string;
+  host: string;
+  password?: string;
+  port: number;
+  sendTimeoutMs: number;
+  tlsMode: 'implicit' | 'none' | 'starttls';
+  tlsCaFile?: string;
+  username?: string;
+}>;
 export type GatewayConfig = BaseConfig &
   Readonly<{
     approvalPendingTtlSeconds: number;
@@ -225,6 +293,17 @@ export function parseBaseConfig(environment: NodeJS.ProcessEnv): BaseConfig {
 export function parseWebConfig(environment: NodeJS.ProcessEnv): WebConfig {
   const values = parseWithSchema(webSchema, environment);
   const base = parseBaseConfig(environment);
+  const humanAuthenticationMode =
+    values.HUMAN_AUTH_MODE ?? (values.DEV_AUTH_ENABLED ? 'development' : 'disabled');
+  if (values.NODE_ENV === 'production' && environment.HUMAN_AUTH_MODE === undefined) {
+    throw new ConfigurationError(['HUMAN_AUTH_MODE']);
+  }
+  if ((humanAuthenticationMode === 'development') !== values.DEV_AUTH_ENABLED) {
+    throw new ConfigurationError(['DEV_AUTH_ENABLED', 'HUMAN_AUTH_MODE']);
+  }
+  if (values.NODE_ENV === 'production' && humanAuthenticationMode !== 'password') {
+    throw new ConfigurationError(['HUMAN_AUTH_MODE']);
+  }
   if (values.NODE_ENV === 'production' && values.DEV_AUTH_ENABLED) {
     throw new ConfigurationError(['DEV_AUTH_ENABLED']);
   }
@@ -251,6 +330,7 @@ export function parseWebConfig(environment: NodeJS.ProcessEnv): WebConfig {
     demoModeEnabled: values.BASTION_DEMO_MODE,
     developmentAuthEnabled: values.DEV_AUTH_ENABLED,
     executionStartTtlSeconds: values.EXECUTION_START_TTL_SECONDS,
+    humanAuthenticationMode,
     deploymentEnvironment: base.deploymentEnvironment,
     environment: base.environment,
     logLevel: base.logLevel,
@@ -260,6 +340,100 @@ export function parseWebConfig(environment: NodeJS.ProcessEnv): WebConfig {
     origin: new URL(values.WEB_ORIGIN).origin,
     port: values.PORT,
     shutdownGracePeriodMs: values.SHUTDOWN_GRACE_PERIOD_MS,
+    trustedProxyCidrs: parseTrustedProxyCidrs(values.TRUSTED_PROXY_CIDRS),
+  });
+}
+
+function parseMfaEncryptionKeys(value: string | undefined): ReadonlyMap<string, Buffer> {
+  const keys = new Map<string, Buffer>();
+  if (value === undefined) return keys;
+  for (const entry of value.split(',')) {
+    const separator = entry.indexOf(':');
+    const id = entry.slice(0, separator);
+    const encoded = entry.slice(separator + 1);
+    if (!/^[a-z][a-z0-9_-]{0,31}$/u.test(id) || !/^[A-Za-z0-9_-]{43}$/u.test(encoded)) {
+      throw new ConfigurationError(['MFA_ENCRYPTION_KEYS']);
+    }
+    const key = Buffer.from(encoded, 'base64url');
+    if (
+      key.length !== 32 ||
+      keys.has(id) ||
+      [...keys.values()].some((existing) => existing.equals(key))
+    )
+      throw new ConfigurationError(['MFA_ENCRYPTION_KEYS']);
+    keys.set(id, key);
+  }
+  return keys;
+}
+
+export function parseHumanAuthConfig(environment: NodeJS.ProcessEnv): HumanAuthConfig {
+  const values = parseWithSchema(humanAuthSchema, environment);
+  const keys = parseMfaEncryptionKeys(values.MFA_ENCRYPTION_KEYS);
+  const rateLimitSecret =
+    values.AUTH_RATE_LIMIT_SECRET === undefined
+      ? undefined
+      : Buffer.from(values.AUTH_RATE_LIMIT_SECRET, 'base64url');
+  if (values.HUMAN_AUTH_MODE === 'password') {
+    if (
+      rateLimitSecret?.length !== 32 ||
+      values.MFA_ENCRYPTION_ACTIVE_KEY_ID === undefined ||
+      !keys.has(values.MFA_ENCRYPTION_ACTIVE_KEY_ID)
+    ) {
+      throw new ConfigurationError([
+        'AUTH_RATE_LIMIT_SECRET',
+        'MFA_ENCRYPTION_ACTIVE_KEY_ID',
+        'MFA_ENCRYPTION_KEYS',
+      ]);
+    }
+    if (
+      [...keys.values()].some((key) => key.equals(rateLimitSecret)) ||
+      environment.SMTP_PASSWORD === environment.AUTH_RATE_LIMIT_SECRET ||
+      [...keys.values()].some((key) => environment.SMTP_PASSWORD === key.toString('base64url'))
+    ) {
+      throw new ConfigurationError([
+        'AUTH_RATE_LIMIT_SECRET',
+        'MFA_ENCRYPTION_KEYS',
+        'SMTP_PASSWORD',
+      ]);
+    }
+  }
+  return Object.freeze({
+    absoluteSessionTtlSeconds: values.SESSION_ABSOLUTE_TTL_SECONDS,
+    ...(values.MFA_ENCRYPTION_ACTIVE_KEY_ID === undefined
+      ? {}
+      : { activeMfaEncryptionKeyId: values.MFA_ENCRYPTION_ACTIVE_KEY_ID }),
+    emailVerificationTtlSeconds: values.EMAIL_VERIFICATION_TTL_SECONDS,
+    invitationTtlSeconds: values.INVITATION_TTL_SECONDS,
+    mfaChallengeTtlSeconds: values.MFA_CHALLENGE_TTL_SECONDS,
+    mfaEncryptionKeys: keys,
+    mode: values.HUMAN_AUTH_MODE,
+    passwordResetTtlSeconds: values.PASSWORD_RESET_TTL_SECONDS,
+    rateLimitRequests: values.AUTH_RATE_LIMIT_REQUESTS,
+    ...(rateLimitSecret === undefined ? {} : { rateLimitSecret }),
+    rateLimitWindowSeconds: values.AUTH_RATE_LIMIT_WINDOW_SECONDS,
+    recentAuthenticationTtlSeconds: values.RECENT_AUTHENTICATION_TTL_SECONDS,
+    sessionIdleTtlSeconds: values.SESSION_IDLE_TTL_SECONDS,
+  });
+}
+
+export function parseMailConfig(environment: NodeJS.ProcessEnv): MailConfig {
+  const values = parseWithSchema(mailSchema, environment);
+  const hasUsername = values.SMTP_USERNAME !== undefined;
+  const hasPassword = values.SMTP_PASSWORD !== undefined;
+  if (hasUsername !== hasPassword) throw new ConfigurationError(['SMTP_USERNAME', 'SMTP_PASSWORD']);
+  if (values.NODE_ENV === 'production' && (values.SMTP_TLS_MODE === 'none' || !hasUsername)) {
+    throw new ConfigurationError(['SMTP_TLS_MODE', 'SMTP_USERNAME', 'SMTP_PASSWORD']);
+  }
+  return Object.freeze({
+    connectionTimeoutMs: values.SMTP_CONNECTION_TIMEOUT_MS,
+    from: values.MAIL_FROM,
+    host: values.SMTP_HOST,
+    ...(values.SMTP_PASSWORD === undefined ? {} : { password: values.SMTP_PASSWORD }),
+    port: values.SMTP_PORT,
+    sendTimeoutMs: values.SMTP_SEND_TIMEOUT_MS,
+    tlsMode: values.SMTP_TLS_MODE,
+    ...(values.SMTP_TLS_CA_FILE === undefined ? {} : { tlsCaFile: values.SMTP_TLS_CA_FILE }),
+    ...(values.SMTP_USERNAME === undefined ? {} : { username: values.SMTP_USERNAME }),
   });
 }
 

@@ -10,7 +10,7 @@
   "scripts": {
     "build": "node scripts/run-with-env.mjs build:workspace",
     "build:workspace": "turbo run build",
-    "build:packages": "turbo run build --filter=@bastion/config --filter=@bastion/shared --filter=@bastion/auth --filter=@bastion/audit --filter=@bastion/observability --filter=@bastion/policy-engine --filter=@bastion/db --filter=@bastion/ui",
+    "build:packages": "turbo run build --filter=@bastion/config --filter=@bastion/shared --filter=@bastion/auth --filter=@bastion/audit --filter=@bastion/observability --filter=@bastion/policy-engine --filter=@bastion/db --filter=@bastion/mail --filter=@bastion/ui",
     "containers:check": "node scripts/check-production-artifacts.mjs",
     "ci": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build",
     "db:check": "node scripts/run-with-env.mjs db:check:workspace",
@@ -30,6 +30,7 @@
     "infra:down": "docker compose --env-file .env -f infra/compose.yaml down",
     "infra:logs": "docker compose --env-file .env -f infra/compose.yaml logs --follow postgres",
     "infra:up": "docker compose --env-file .env -f infra/compose.yaml up --detach --wait postgres",
+    "auth:bootstrap-owner": "pnpm build:packages && node scripts/bootstrap-owner.mjs",
     "lint": "pnpm lint:root && turbo run lint",
     "lint:root": "eslint eslint.config.mjs scripts/*.mjs vitest.config.ts vitest.integration.config.ts",
     "production:check": "pnpm containers:check && pnpm security:secrets",

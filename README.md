@@ -1,9 +1,9 @@
 # Bastion
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
-audit platform for enterprise AI agents. Product implementation is complete through the merged
-**Phase 8.6 pre-Phase 9 hardening** checkpoint. Phase 9.1 now adds a local, provider-neutral
-production infrastructure and operational foundation. It remains an unfinished pre-pilot build,
+audit platform for enterprise AI agents. Product implementation is complete through merged
+**Phase 9.1 production foundations**. Phase 9.2 adds invitation-only production password
+authentication, MFA, recovery, and session controls locally. It remains an unfinished pre-pilot build,
 not a production-ready or externally deployed product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
@@ -15,8 +15,8 @@ side-effect-free human simulation, durable runtime authorization requests and de
 agent-scoped idempotency, PostgreSQL rate limits, safe decision evidence views, atomic approval
 requests, immutable human resolutions, agent-scoped status polling, bounded agent-reported
 execution start/result records, derived governed history, bounded analysis, manual incidents, and
-environment-scoped controls for new optional telemetry. The human
-identity adapter is for local development only and is rejected by production configuration. Bastion
+environment-scoped controls for new optional telemetry. The synthetic identity adapter remains for
+explicit local development only; production password mode rejects it. Bastion
 does not execute or independently verify actions, issue execution permits, provide enterprise
 identity, provide SDK behavior, automate alerts/remediation, enforce retention/export, or connect
 its synthetic invoice examples to a payment processor.
@@ -118,8 +118,9 @@ public deployment, or hosting-provider choice.
 
 Production configuration rejects development authentication, demo mode, insecure or conflicting
 public origins, ambiguous proxy/CORS settings, unverified database TLS, missing database
-credentials, unsafe logging levels, and invalid pool/timeout bounds. Production human identity is
-not implemented until Phase 9.2, so the foundation is not yet a usable customer deployment. See
+credentials, unsafe logging levels, and invalid pool/timeout bounds. Phase 9.2 provides an
+invitation-only local-password identity path, but Bastion is not deployed and enterprise identity
+remains deferred. See
 [`docs/operations/`](docs/operations/) for the provider-neutral deployment and incident runbooks.
 
 ## Local demo workspace
@@ -387,11 +388,13 @@ pnpm exec vitest run apps/gateway/test/execution-socket.integration.test.ts \
 - [Phase 8.5 premium two-site refresh](docs/PHASE_8_5_PREMIUM_TWO_SITE_REFRESH.md)
 - [Phase 8.6 pre-Phase 9 hardening](docs/PHASE_8_6_PRE_PHASE_9_HARDENING.md)
 - [Phase 9.1 production foundation](docs/PHASE_9_1_PRODUCTION_FOUNDATION.md)
+- [Phase 9.2 production human authentication](docs/PHASE_9_2_PRODUCTION_HUMAN_AUTH.md)
 - [Production operations runbooks](docs/operations/)
 - [Runtime API](docs/API.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 9.1 adds deployable foundations only. It does not execute tools, independently verify
-outcomes, issue permits, add production identity, SDK behavior, automate alerts/remediation, enforce
-retention/export, create external infrastructure, or begin Phase 9.2 as incidental follow-up work.
+Phase 9.2 adds a production-compatible human identity path but no deployment. Bastion does not
+execute tools, independently verify outcomes, issue permits, add enterprise SSO, add SDK behavior,
+automate alerts/remediation, enforce retention/export, create external infrastructure, or begin
+Phase 9.3.

@@ -4,9 +4,11 @@ import { opaqueIdSchema, type UserStatus } from '@bastion/shared';
 
 export * from './permissions.js';
 export * from './agent-credentials.js';
+export * from './human-auth.js';
 
 export const SESSION_COOKIE_NAME = 'bastion_session';
 export const SESSION_TTL_MILLISECONDS = 8 * 60 * 60 * 1_000;
+export const SESSION_IDLE_TTL_MILLISECONDS = 30 * 60 * 1_000;
 export const SESSION_TOUCH_INTERVAL_MILLISECONDS = 5 * 60 * 1_000;
 export const SESSION_TOKEN_VERSION = 'bst_s1';
 const SESSION_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
