@@ -515,9 +515,10 @@ describe.sequential('Phase 4 actual control-plane route handlers', () => {
         ).toBe(401);
       }
       if (role === 'security_admin') {
-        await database.pool.query('update user_sessions set revoked_at = now() where id = $1', [
-          actor.sessionId,
-        ]);
+        await database.pool.query(
+          "update user_sessions set revoked_at = now(), revoked_reason = 'user_revoked' where id = $1",
+          [actor.sessionId],
+        );
         expect(
           (
             await simulatePolicyPost(

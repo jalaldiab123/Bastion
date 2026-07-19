@@ -911,7 +911,7 @@ describe.sequential('Phase 6 human approvals', () => {
       );
     await database.db
       .update(userSessions)
-      .set({ revokedAt: new Date() })
+      .set({ revokedAt: new Date(), revokedReason: 'user_revoked' })
       .where(eq(userSessions.id, tenant.context.sessionId));
     await expect(
       resolveApprovalRequest(
@@ -1573,7 +1573,7 @@ describe.sequential('Phase 6 human approvals', () => {
       expect(blocked).toBe(true);
       await database.db
         .update(userSessions)
-        .set({ revokedAt: new Date() })
+        .set({ revokedAt: new Date(), revokedReason: 'user_revoked' })
         .where(eq(userSessions.id, tenant.context.sessionId));
       await blocker.query('commit');
       committed = true;

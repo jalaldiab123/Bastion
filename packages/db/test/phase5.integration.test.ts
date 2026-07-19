@@ -906,7 +906,7 @@ describe.sequential('Phase 5 authorization gateway persistence', () => {
 
     await database.db
       .update(userSessions)
-      .set({ revokedAt: new Date() })
+      .set({ revokedAt: new Date(), revokedReason: 'user_revoked' })
       .where(eq(userSessions.id, tenant.context.sessionId));
     await expect(
       listAuthorizationDecisions(database, tenant.context, tenant.organizationId, 1),
