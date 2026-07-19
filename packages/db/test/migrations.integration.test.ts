@@ -24,7 +24,7 @@ async function waitForDatabaseConnectionsToClose(admin: Pool, databaseName: stri
 }
 
 describe('reviewed migration chain', () => {
-  it('applies 0000 through 0009 to a disposable local database and cleans it up', async () => {
+  it('applies 0000 through 0010 to a disposable local database and cleans it up', async () => {
     const sourceUrl = parseDatabaseConfig(process.env).databaseUrl;
     assertLocalDatabaseUrl(sourceUrl, 'Migration integration test');
     const databaseName = `bastion_phase8_${randomUUID().replaceAll('-', '_')}`;
@@ -61,14 +61,22 @@ describe('reviewed migration chain', () => {
         'audit_events',
         'authorization_decisions',
         'authorization_requests',
+        'email_verification_tokens',
         'environments',
         'execution_results',
         'executions',
+        'human_authentication_rate_limits',
+        'human_mfa_credentials',
+        'human_mfa_recovery_codes',
+        'human_password_credentials',
+        'human_pre_authentication_challenges',
         'incident_action_links',
         'incident_events',
         'incidents',
+        'organization_invitations',
         'organization_memberships',
         'organizations',
+        'password_reset_tokens',
         'policies',
         'policy_versions',
         'system_migration_probe',
@@ -78,7 +86,7 @@ describe('reviewed migration chain', () => {
         'users',
       ]);
       const constraints = await target.query<{ constraint_name: string }>(
-        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions', 'authorization_requests', 'authorization_decisions', 'agent_authorization_rate_limits', 'agent_approval_status_rate_limits', 'approval_requests', 'approval_resolutions', 'executions', 'execution_results', 'agent_execution_write_rate_limits', 'agent_execution_status_rate_limits', 'incidents', 'incident_events', 'incident_action_links', 'telemetry_data_controls', 'telemetry_data_control_keys')`,
+        `select constraint_name from information_schema.table_constraints where table_schema = 'public' and table_name in ('agents', 'agent_credentials', 'policies', 'policy_versions', 'authorization_requests', 'authorization_decisions', 'agent_authorization_rate_limits', 'agent_approval_status_rate_limits', 'approval_requests', 'approval_resolutions', 'executions', 'execution_results', 'agent_execution_write_rate_limits', 'agent_execution_status_rate_limits', 'incidents', 'incident_events', 'incident_action_links', 'telemetry_data_controls', 'telemetry_data_control_keys', 'email_verification_tokens', 'human_authentication_rate_limits', 'human_mfa_credentials', 'human_mfa_recovery_codes', 'human_password_credentials', 'human_pre_authentication_challenges', 'organization_invitations', 'password_reset_tokens', 'user_sessions', 'users')`,
       );
       const names = new Set(constraints.rows.map((row) => row.constraint_name));
       expect(names).toContain('agents_environment_tenant_fk');
@@ -92,6 +100,14 @@ describe('reviewed migration chain', () => {
       expect(names).toContain('authorization_requests_credential_tenant_fk');
       expect(names).toContain('authorization_decisions_request_tenant_fk');
       expect(names).toContain('authorization_decisions_allow_start_validity_check');
+      expect(names).toContain('human_password_credentials_hash_check');
+      expect(names).toContain('human_mfa_credentials_nonce_length_check');
+      expect(names).toContain('human_mfa_credentials_tag_length_check');
+      expect(names).toContain('human_mfa_recovery_codes_verifier_length_check');
+      expect(names).toContain('organization_invitations_terminal_state_check');
+      expect(names).toContain('organization_invitations_organization_id_organizations_id_fk');
+      expect(names).toContain('human_pre_authentication_challenges_verifier_length_check');
+      expect(names).toContain('user_sessions_time_check');
       expect(names).toContain('authorization_decisions_snapshot_hash_length_check');
       expect(names).toContain('agent_authorization_rate_limits_credential_tenant_fk');
       expect(names).toContain('approval_requests_decision_unique');

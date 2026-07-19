@@ -433,9 +433,13 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
     await database.db.insert(userSessions).values([
       {
         activeOrganizationId: organizationId,
+        authenticatedAt: now,
+        authenticationMethod: 'development',
+        clientLabel: 'Phase 8 owner test session',
         createdAt: now,
         expiresAt: new Date(now.getTime() + 3_600_000),
         id: ownerSessionId,
+        idleExpiresAt: new Date(now.getTime() + 3_600_000),
         lastUsedAt: now,
         revokedAt: null,
         tokenVerifier: digest(`owner-${ownerSessionId}`).toString('hex'),
@@ -444,9 +448,13 @@ describe.sequential('Phase 8 governed history, incidents, and data controls', ()
       },
       {
         activeOrganizationId: organizationId,
+        authenticatedAt: now,
+        authenticationMethod: 'development',
+        clientLabel: 'Phase 8 operator test session',
         createdAt: now,
         expiresAt: new Date(now.getTime() + 3_600_000),
         id: operatorSessionId,
+        idleExpiresAt: new Date(now.getTime() + 3_600_000),
         lastUsedAt: now,
         revokedAt: null,
         tokenVerifier: digest(`operator-${operatorSessionId}`).toString('hex'),

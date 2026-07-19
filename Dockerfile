@@ -15,6 +15,7 @@ COPY packages/audit/package.json ./packages/audit/package.json
 COPY packages/auth/package.json ./packages/auth/package.json
 COPY packages/config/package.json ./packages/config/package.json
 COPY packages/db/package.json ./packages/db/package.json
+COPY packages/mail/package.json ./packages/mail/package.json
 COPY packages/observability/package.json ./packages/observability/package.json
 COPY packages/policy-engine/package.json ./packages/policy-engine/package.json
 COPY packages/shared/package.json ./packages/shared/package.json
@@ -32,6 +33,16 @@ ENV BASTION_BUILD_ID=${BASTION_BUILD_ID}
 ENV BASTION_DEPLOYMENT_ENVIRONMENT=container-build
 ENV DEV_AUTH_ENABLED=false
 ENV BASTION_DEMO_MODE=false
+ENV HUMAN_AUTH_MODE=password
+ENV AUTH_RATE_LIMIT_SECRET=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+ENV MFA_ENCRYPTION_ACTIVE_KEY_ID=build
+ENV MFA_ENCRYPTION_KEYS=build:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE
+ENV MAIL_FROM=security@bastion.invalid
+ENV SMTP_HOST=smtp.bastion.invalid
+ENV SMTP_PORT=587
+ENV SMTP_TLS_MODE=starttls
+ENV SMTP_USERNAME=build
+ENV SMTP_PASSWORD=synthetic-build-mail-password
 ENV LOG_LEVEL=info
 ENV PORT=3000
 ENV WEB_ORIGIN=https://app.bastion.invalid

@@ -10,7 +10,8 @@ authorize or perform a public deployment.
   credentials.
 - Immutable reviewed image references for `marketing`, `web`, `gateway`, and `migration`.
 - An approved change window, rollback image references, and a database backup/recovery decision.
-- Production human identity remains unavailable until Phase 9.2.
+- Phase 9.2 password authentication prerequisites are configured, an initial owner bootstrap is
+  approved, and authenticated TLS SMTP delivery is verified.
 
 ## Sequence
 
@@ -18,7 +19,8 @@ authorize or perform a public deployment.
 2. Inject `MIGRATION_DATABASE_URL` only into the one-off migration job and apply committed
    migrations once. A failure stops deployment; do not start new application images.
 3. Deploy gateway and web with `DATABASE_URL` for the runtime role, verified TLS, explicit origins,
-   proxy CIDRs, timeouts, and demo/development authentication disabled.
+   proxy CIDRs, timeouts, password authentication enabled, and demo/development authentication
+   disabled.
 4. Deploy marketing with public-only configuration.
 5. Route synthetic traffic only after liveness and readiness succeed. Preserve the external Host
    header and never expose PostgreSQL.

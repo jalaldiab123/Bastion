@@ -4,6 +4,8 @@ import {
   ConfigurationError,
   parseDatabaseConfig,
   parseGatewayConfig,
+  parseHumanAuthConfig,
+  parseMailConfig,
   parseMigrationDatabaseConfig,
   parseWebConfig,
 } from '../src/index.js';
@@ -34,11 +36,13 @@ describe('configuration parsing', () => {
       developmentAuthEnabled: true,
       deploymentEnvironment: 'development',
       executionStartTtlSeconds: 900,
+      humanAuthenticationMode: 'development',
       environment: 'development',
       logLevel: 'info',
       origin: 'http://127.0.0.1:3000',
       port: 3000,
       shutdownGracePeriodMs: 15_000,
+      trustedProxyCidrs: [],
     });
     expect(gateway).toEqual({
       approvalPendingTtlSeconds: 3600,
@@ -222,6 +226,7 @@ describe('configuration parsing', () => {
       DEV_AUTH_ENABLED: 'false',
       GATEWAY_ORIGIN: 'https://api.bastion.example',
       GATEWAY_CORS_ORIGINS: 'none',
+      HUMAN_AUTH_MODE: 'password',
       MARKETING_ORIGIN: 'https://bastion.example',
       NODE_ENV: 'production',
       TRUSTED_PROXY_CIDRS: 'none',
@@ -251,6 +256,72 @@ describe('configuration parsing', () => {
     expect(() => parseGatewayConfig({ ...production, GATEWAY_CORS_ORIGINS: undefined })).toThrow(
       ConfigurationError,
     );
+  });
+
+  it('fails closed for password authentication secrets, MFA keys, and SMTP', () => {
+    const encryptionKey = Buffer.alloc(32, 1).toString('base64url');
+    const rateKey = Buffer.alloc(32, 2).toString('base64url');
+    expect(
+      parseHumanAuthConfig({
+        AUTH_RATE_LIMIT_SECRET: rateKey,
+        HUMAN_AUTH_MODE: 'password',
+        MFA_ENCRYPTION_ACTIVE_KEY_ID: 'primary',
+        MFA_ENCRYPTION_KEYS: `primary:${encryptionKey}`,
+      }),
+    ).toMatchObject({
+      absoluteSessionTtlSeconds: 28_800,
+      activeMfaEncryptionKeyId: 'primary',
+      mode: 'password',
+      rateLimitRequests: 10,
+      rateLimitWindowSeconds: 900,
+      sessionIdleTtlSeconds: 1_800,
+    });
+    expect(() => parseHumanAuthConfig({ HUMAN_AUTH_MODE: 'password' })).toThrow(ConfigurationError);
+    expect(() =>
+      parseHumanAuthConfig({
+        AUTH_RATE_LIMIT_SECRET: rateKey,
+        HUMAN_AUTH_MODE: 'password',
+        MFA_ENCRYPTION_ACTIVE_KEY_ID: 'missing',
+        MFA_ENCRYPTION_KEYS: `primary:${encryptionKey}`,
+      }),
+    ).toThrow(ConfigurationError);
+    for (const update of [
+      { AUTH_RATE_LIMIT_REQUESTS: '0' },
+      { AUTH_RATE_LIMIT_REQUESTS: '1001' },
+      { AUTH_RATE_LIMIT_WINDOW_SECONDS: '0' },
+      { AUTH_RATE_LIMIT_WINDOW_SECONDS: '3601' },
+    ]) {
+      expect(() =>
+        parseHumanAuthConfig({
+          AUTH_RATE_LIMIT_SECRET: rateKey,
+          HUMAN_AUTH_MODE: 'password',
+          MFA_ENCRYPTION_ACTIVE_KEY_ID: 'primary',
+          MFA_ENCRYPTION_KEYS: `primary:${encryptionKey}`,
+          ...update,
+        }),
+      ).toThrow(ConfigurationError);
+    }
+
+    expect(
+      parseMailConfig({
+        MAIL_FROM: 'security@example.test',
+        NODE_ENV: 'production',
+        SMTP_HOST: 'smtp.example.test',
+        SMTP_PASSWORD: 'synthetic-password',
+        SMTP_PORT: '465',
+        SMTP_TLS_MODE: 'implicit',
+        SMTP_USERNAME: 'bastion',
+      }),
+    ).toMatchObject({ tlsMode: 'implicit', username: 'bastion' });
+    expect(() =>
+      parseMailConfig({
+        MAIL_FROM: 'security@example.test',
+        NODE_ENV: 'production',
+        SMTP_HOST: 'smtp.example.test',
+        SMTP_PORT: '1025',
+        SMTP_TLS_MODE: 'none',
+      }),
+    ).toThrow(ConfigurationError);
   });
 
   it('validates trusted proxy CIDRs and keeps browser CORS disabled', () => {

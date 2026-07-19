@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** Evolving pre-pilot architecture; product implementation complete through merged Phase 8.6, with Phase 9.1 deployment foundations implemented locally
+**Status:** Evolving pre-pilot architecture; implementation complete through merged Phase 9.1, with Phase 9.2 production human authentication implemented locally
 
 ## Guiding decisions
 
@@ -15,7 +15,7 @@ This separation isolates human administrative traffic from latency-sensitive age
 - **Bastion control plane** owns human-facing administrative and review workflows.
 - **Bastion runtime plane** owns agent authentication, input validation, idempotency, policy evaluation orchestration, and decision/status APIs.
 - **PostgreSQL** stores tenant/configuration state, immutable policy versions, authorization/approval state, agent-reported execution state, manual incidents, telemetry-control settings, idempotency records, and audit events.
-- **Identity provider (production TBD)** authenticates humans. Checkpoint 2A uses an explicitly development-only adapter over synthetic local users; Bastion maps verified identities to server sessions and organization memberships.
+- **Human identity** uses invitation-only local passwords and MFA in Phase 9.2. The Checkpoint 2A adapter remains explicitly development-only; OIDC/SAML/SCIM are future enterprise integrations.
 - **Operational telemetry backend (TBD)** receives redacted logs, metrics, and traces; it is not an authorization source.
 
 ```mermaid
@@ -42,7 +42,7 @@ flowchart LR
     Gateway -. redacted telemetry .-> Obs
   end
 
-  IdP[Human identity provider - TBD] -->|verified identity| Web
+  Identity[Invitation-only password and MFA; future enterprise IdP] -->|verified identity| Web
   Gateway -->|allow / deny / approval_required| Agent
   Agent -. "executes simulated/customer tool externally only after allow" .-> Tool[External tool]
 ```
@@ -67,7 +67,7 @@ The dotted agent-to-tool path is outside Bastion's trust and execution scope. Fo
 
 ### Control plane (`apps/web`)
 
-Responsible for human authentication integration; organization/membership/environment/agent administration; key issuance/revocation UI; policy authoring/version activation; approval queues and atomic resolution; governed history and observability; manual incidents; environment telemetry controls; audit exploration; and server-side permissions. It never trusts hidden/disabled UI controls as authorization and never exposes stored raw key material.
+Responsible for invitation-only password/MFA authentication and future enterprise identity integration; organization/membership/environment/agent administration; key issuance/revocation UI; policy authoring/version activation; approval queues and atomic resolution; governed history and observability; manual incidents; environment telemetry controls; audit exploration; and server-side permissions. It never trusts hidden/disabled UI controls as authorization and never exposes stored raw key material.
 
 ### Runtime plane (`apps/gateway`)
 

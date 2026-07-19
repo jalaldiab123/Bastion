@@ -5,6 +5,7 @@ import { and, eq, isNull, lte, sql } from 'drizzle-orm';
 import {
   parseSessionToken,
   SESSION_TOKEN_VERSION,
+  SESSION_IDLE_TTL_MILLISECONDS,
   SESSION_TOUCH_INTERVAL_MILLISECONDS,
   SESSION_TTL_MILLISECONDS,
   verifySessionToken,
@@ -26,7 +27,10 @@ import {
 
 export type SessionContext = Readonly<{
   activeOrganization?: Readonly<{ id: string; name: string; slug: string }>;
+  authenticatedAt?: Date;
+  authenticationMethod?: 'development' | 'password' | 'password_mfa' | 'password_recovery';
   displayName: string;
+  mfaVerifiedAt?: Date | null;
   normalizedEmail: string;
   role?: Role;
   sessionId: string;
@@ -49,6 +53,12 @@ export function hasDatabaseErrorCode(error: unknown, expectedCode: string): bool
     current = 'cause' in current ? current.cause : undefined;
   }
   return false;
+}
+
+function databaseDate(value: Date | string): Date {
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(parsed.getTime())) throw new Error('invalid database timestamp');
+  return parsed;
 }
 
 export async function listDevelopmentIdentities(
@@ -186,14 +196,18 @@ async function createDevelopmentSessionForOrganization(
     if (previousSessionId !== undefined) {
       await transaction
         .update(userSessions)
-        .set({ revokedAt: now })
+        .set({ revokedAt: now, revokedReason: 'rotation' })
         .where(and(eq(userSessions.id, previousSessionId), isNull(userSessions.revokedAt)));
     }
     await transaction.insert(userSessions).values({
       activeOrganizationId,
+      authenticatedAt: now,
+      authenticationMethod: 'development',
+      clientLabel: 'Development session',
       createdAt: now,
       expiresAt: new Date(now.getTime() + SESSION_TTL_MILLISECONDS),
       id: issued.sessionId,
+      idleExpiresAt: new Date(now.getTime() + SESSION_TTL_MILLISECONDS),
       lastUsedAt: now,
       revokedAt: null,
       tokenVerifier: issued.verifier,
@@ -219,7 +233,8 @@ async function createDevelopmentSessionForOrganization(
 export async function resolveSession(
   database: DatabaseRuntime,
   rawToken: string | undefined,
-  now: Date = new Date(),
+  suppliedNow?: Date,
+  idleTtlMilliseconds: number = SESSION_IDLE_TTL_MILLISECONDS,
 ): Promise<SessionContext | null> {
   if (rawToken === undefined) return null;
   const parsed = parseSessionToken(rawToken);
@@ -228,80 +243,120 @@ export async function resolveSession(
     return null;
   }
 
-  const [session] = await database.db
+  const [candidate] = await database.db
     .select()
     .from(userSessions)
     .where(eq(userSessions.id, parsed.sessionId))
     .limit(1);
-  if (!verifySessionToken(rawToken, session?.tokenVerifier)) return null;
-  if (
-    session === undefined ||
-    session.verifierVersion !== 1 ||
-    session.revokedAt !== null ||
-    session.expiresAt <= now
-  ) {
+  if (!verifySessionToken(rawToken, candidate?.tokenVerifier) || candidate === undefined)
     return null;
-  }
-
-  const [user] = await database.db
-    .select()
-    .from(users)
-    .where(and(eq(users.id, session.userId), eq(users.status, 'active')))
-    .limit(1);
-  if (user === undefined) return null;
-
-  let activeOrganization: SessionContext['activeOrganization'];
-  let role: Role | undefined;
-  if (session.activeOrganizationId !== null) {
-    const [scope] = await database.db
-      .select({
-        id: organizations.id,
-        name: organizations.name,
-        role: organizationMemberships.role,
-        slug: organizations.slug,
-      })
-      .from(organizations)
-      .innerJoin(
-        organizationMemberships,
-        and(
-          eq(organizationMemberships.organizationId, organizations.id),
-          eq(organizationMemberships.userId, user.id),
-          eq(organizationMemberships.status, 'active'),
-        ),
-      )
-      .where(
-        and(eq(organizations.id, session.activeOrganizationId), eq(organizations.status, 'active')),
-      )
-      .limit(1);
-    if (scope === undefined) return null;
-    activeOrganization = { id: scope.id, name: scope.name, slug: scope.slug };
-    role = scope.role;
-  }
-
-  if (session.lastUsedAt.getTime() <= now.getTime() - SESSION_TOUCH_INTERVAL_MILLISECONDS) {
-    await database.db
-      .update(userSessions)
-      .set({ lastUsedAt: now })
-      .where(
-        and(
-          eq(userSessions.id, session.id),
-          isNull(userSessions.revokedAt),
-          lte(
-            userSessions.lastUsedAt,
-            new Date(now.getTime() - SESSION_TOUCH_INTERVAL_MILLISECONDS),
-          ),
-        ),
+  return database.db.transaction(async (transaction) => {
+    let organization: Readonly<{ id: string; name: string; role: Role; slug: string }> | undefined;
+    if (candidate.activeOrganizationId !== null) {
+      const scope = await transaction.execute<{
+        id: string;
+        name: string;
+        role: Role;
+        slug: string;
+      }>(
+        sql`select ${organizations.id} as "id", ${organizations.name} as "name", ${organizations.slug} as "slug", ${organizationMemberships.role} as "role" from ${organizations} inner join ${organizationMemberships} on ${organizationMemberships.organizationId} = ${organizations.id} and ${organizationMemberships.userId} = ${candidate.userId} and ${organizationMemberships.status} = 'active' where ${organizations.id} = ${candidate.activeOrganizationId} and ${organizations.status} = 'active' for share of ${organizations}, ${organizationMemberships}`,
       );
-  }
-
-  return {
-    ...(activeOrganization === undefined ? {} : { activeOrganization }),
-    displayName: user.displayName,
-    normalizedEmail: user.normalizedEmail,
-    ...(role === undefined ? {} : { role }),
-    sessionId: session.id,
-    userId: user.id,
-  };
+      organization = scope.rows[0];
+    }
+    const userResult = await transaction.execute<{
+      displayName: string;
+      normalizedEmail: string;
+      status: string;
+    }>(
+      sql`select ${users.displayName} as "displayName", ${users.normalizedEmail} as "normalizedEmail", ${users.status} as "status" from ${users} where ${users.id} = ${candidate.userId} for share`,
+    );
+    const sessionResult = await transaction.execute<{
+      activeOrganizationId: string | null;
+      authenticatedAt: Date;
+      authenticationMethod: 'development' | 'password' | 'password_mfa' | 'password_recovery';
+      expiresAt: Date;
+      id: string;
+      idleExpiresAt: Date;
+      lastUsedAt: Date;
+      mfaVerifiedAt: Date | null;
+      revokedAt: Date | null;
+      tokenVerifier: string;
+      userId: string;
+      verifierVersion: number;
+    }>(
+      sql`select ${userSessions.id} as "id", ${userSessions.userId} as "userId", ${userSessions.activeOrganizationId} as "activeOrganizationId", ${userSessions.authenticatedAt} as "authenticatedAt", ${userSessions.authenticationMethod} as "authenticationMethod", ${userSessions.expiresAt} as "expiresAt", ${userSessions.idleExpiresAt} as "idleExpiresAt", ${userSessions.lastUsedAt} as "lastUsedAt", ${userSessions.mfaVerifiedAt} as "mfaVerifiedAt", ${userSessions.revokedAt} as "revokedAt", ${userSessions.tokenVerifier} as "tokenVerifier", ${userSessions.verifierVersion} as "verifierVersion" from ${userSessions} where ${userSessions.id} = ${candidate.id} for update`,
+    );
+    const session = sessionResult.rows[0];
+    const user = userResult.rows[0];
+    const databaseTimestamp =
+      suppliedNow ??
+      (await transaction.execute<{ now: Date | string }>(sql`select clock_timestamp() as "now"`))
+        .rows[0]?.now;
+    const now = databaseTimestamp === undefined ? undefined : databaseDate(databaseTimestamp);
+    if (
+      now === undefined ||
+      session === undefined ||
+      user?.status !== 'active' ||
+      session.userId !== candidate.userId ||
+      session.activeOrganizationId !== candidate.activeOrganizationId ||
+      !verifySessionToken(rawToken, session.tokenVerifier) ||
+      session.verifierVersion !== 1 ||
+      session.revokedAt !== null ||
+      databaseDate(session.expiresAt) <= now ||
+      databaseDate(session.idleExpiresAt) <= now ||
+      (session.activeOrganizationId !== null &&
+        (organization === undefined ||
+          organization.id !== session.activeOrganizationId ||
+          organization.role === undefined))
+    ) {
+      return null;
+    }
+    if (
+      databaseDate(session.lastUsedAt).getTime() <=
+      now.getTime() - SESSION_TOUCH_INTERVAL_MILLISECONDS
+    ) {
+      await transaction
+        .update(userSessions)
+        .set({
+          idleExpiresAt: new Date(
+            Math.min(
+              databaseDate(session.expiresAt).getTime(),
+              now.getTime() + idleTtlMilliseconds,
+            ),
+          ),
+          lastUsedAt: now,
+        })
+        .where(
+          and(
+            eq(userSessions.id, session.id),
+            isNull(userSessions.revokedAt),
+            lte(
+              userSessions.lastUsedAt,
+              new Date(now.getTime() - SESSION_TOUCH_INTERVAL_MILLISECONDS),
+            ),
+          ),
+        );
+    }
+    return {
+      ...(organization === undefined
+        ? {}
+        : {
+            activeOrganization: {
+              id: organization.id,
+              name: organization.name,
+              slug: organization.slug,
+            },
+            role: organization.role,
+          }),
+      authenticatedAt: databaseDate(session.authenticatedAt),
+      authenticationMethod: session.authenticationMethod,
+      displayName: user.displayName,
+      mfaVerifiedAt: session.mfaVerifiedAt === null ? null : databaseDate(session.mfaVerifiedAt),
+      normalizedEmail: user.normalizedEmail,
+      sessionId: session.id,
+      userId: candidate.userId,
+    };
+  });
 }
 
 export async function revokeSession(
@@ -313,7 +368,7 @@ export async function revokeSession(
   await database.db.transaction(async (transaction) => {
     const revoked = await transaction
       .update(userSessions)
-      .set({ revokedAt: now })
+      .set({ revokedAt: now, revokedReason: 'logout' })
       .where(and(eq(userSessions.id, context.sessionId), isNull(userSessions.revokedAt)))
       .returning({ id: userSessions.id });
     if (revoked.length === 0) return;
@@ -354,7 +409,7 @@ export async function disableUser(
     if (changed.length === 0) throw new DomainError('not_found');
     await transaction
       .update(userSessions)
-      .set({ revokedAt: now })
+      .set({ revokedAt: now, revokedReason: 'account_disabled' })
       .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
     await transaction.insert(auditEvents).values(
       auditRow(
@@ -375,8 +430,9 @@ export async function createOrganization(
   context: SessionContext,
   input: Readonly<{ name: string; slug: string }>,
   requestId: string,
-  now: Date = new Date(),
+  _now: Date = new Date(),
 ): Promise<CreatedOrganization> {
+  void _now;
   const organizationId = randomUUID();
   const membershipId = randomUUID();
   const environmentId = randomUUID();
@@ -386,10 +442,27 @@ export async function createOrganization(
         sql`select id from ${users} where ${users.id} = ${context.userId} and ${users.status} = 'active' for update`,
       );
       if (activeUser.rows.length !== 1) throw new DomainError('unauthenticated');
-      const sessionResult = await transaction.execute<{ id: string }>(
-        sql`select id from ${userSessions} where ${userSessions.id} = ${context.sessionId} and ${userSessions.userId} = ${context.userId} and ${userSessions.revokedAt} is null and ${userSessions.expiresAt} > ${now} for update`,
+      const sessionResult = await transaction.execute<{
+        expiresAt: Date | string;
+        idleExpiresAt: Date | string;
+        revokedAt: Date | null;
+      }>(
+        sql`select ${userSessions.expiresAt} as "expiresAt", ${userSessions.idleExpiresAt} as "idleExpiresAt", ${userSessions.revokedAt} as "revokedAt" from ${userSessions} where ${userSessions.id} = ${context.sessionId} and ${userSessions.userId} = ${context.userId} for update`,
       );
-      if (sessionResult.rows.length !== 1) throw new DomainError('unauthenticated');
+      const databaseTimestamp = (
+        await transaction.execute<{ now: Date | string }>(sql`select clock_timestamp() as "now"`)
+      ).rows[0]?.now;
+      const session = sessionResult.rows[0];
+      const now = databaseTimestamp === undefined ? undefined : databaseDate(databaseTimestamp);
+      if (
+        now === undefined ||
+        session === undefined ||
+        session.revokedAt !== null ||
+        databaseDate(session.expiresAt) <= now ||
+        databaseDate(session.idleExpiresAt) <= now
+      ) {
+        throw new DomainError('unauthenticated');
+      }
 
       await transaction.insert(organizations).values({
         createdAt: now,

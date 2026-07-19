@@ -19,6 +19,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@bastion/shared": "workspace:*"
+    "@bastion/shared": "workspace:*",
+    "argon2": "^0.44.0"
   }
 }

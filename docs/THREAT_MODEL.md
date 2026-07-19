@@ -142,9 +142,9 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** An attacker with an admin/owner session creates keys, weakens policies, approves actions, or exports sensitive data.
 - **Affected assets:** Tenant configuration, credentials, decisions, approvals, data, audit.
-- **Planned mitigation:** Secure IdP/session integration, least-privilege roles, server checks, short/session-revocation behavior, reauthentication considered for key/role changes, audit all changes, one-time keys, safe notifications/operational alerts.
+- **Implemented mitigation:** Invitation-only Argon2id passwords, TOTP MFA, one-use recovery codes, verifier-only opaque sessions/tokens, idle and absolute expiry, session rotation/revocation for security changes, PostgreSQL-backed HMAC-keyed rate limits, generic authentication errors, least-privilege roles, server checks, and safe audit/notification boundaries.
 - **Residual risk:** Authorized-looking malicious actions may succeed before detection; an owner has broad legitimate authority.
-- **Deferred work:** Mandatory MFA/step-up, separation of duties, dual control, anomaly detection, access reviews, tenant alerts, break-glass governance.
+- **Deferred work:** Enterprise IdP/SSO, enforced organization-wide MFA policy, separation of duties, dual control, anomaly detection, access reviews, tenant alerts, and break-glass governance.
 
 ### T13 — Gateway denial of service or dependency exhaustion (D)
 

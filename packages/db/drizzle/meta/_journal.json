@@ -71,6 +71,13 @@
       "when": 1784203703838,
       "tag": "0009_rainy_earthquake",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1784405290788,
+      "tag": "0010_blushing_mystique",
+      "breakpoints": true
     }
   ]
 }

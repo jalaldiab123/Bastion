@@ -10,6 +10,22 @@ x-database-environment: &database-environment
   NODE_ENV: production
 
 services:
+  mailpit:
+    image: axllent/mailpit:v1.30.0
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: '200'
+      MP_SMTP_AUTH: bastion:${MAIL_PASSWORD}
+      MP_SMTP_REQUIRE_STARTTLS: 'true'
+      MP_SMTP_TLS_CERT: /certificates/mailpit.crt
+      MP_SMTP_TLS_KEY: /certificates/mailpit.key
+    ports:
+      - '127.0.0.1:${PRODUCTION_SIMULATION_MAILPIT_UI_PORT:-38025}:8025'
+      - '127.0.0.1:${PRODUCTION_SIMULATION_SMTP_PORT:-31025}:1025'
+    volumes:
+      - mailpit-data:/data
+      - ${BASTION_PRODUCTION_SIMULATION_CERT_DIR}:/certificates:ro
+
   postgres:
     image: postgres:18.4-alpine
     entrypoint: ['/bin/sh', '/bastion-bootstrap/postgres-entrypoint.sh']
@@ -66,6 +82,17 @@ services:
       BASTION_DEMO_MODE: 'false'
       DATABASE_URL: postgresql://bastion_runtime:${RUNTIME_DATABASE_PASSWORD}@postgres:5432/bastion_production_simulation
       DEV_AUTH_ENABLED: 'false'
+      HUMAN_AUTH_MODE: password
+      AUTH_RATE_LIMIT_SECRET: ${AUTH_RATE_LIMIT_SECRET}
+      MFA_ENCRYPTION_ACTIVE_KEY_ID: simulation
+      MFA_ENCRYPTION_KEYS: simulation:${MFA_ENCRYPTION_KEY}
+      MAIL_FROM: security@bastion.test
+      SMTP_HOST: mailpit
+      SMTP_PASSWORD: ${MAIL_PASSWORD}
+      SMTP_PORT: '1025'
+      SMTP_TLS_CA_FILE: /run/bastion/postgres-ca.crt
+      SMTP_TLS_MODE: starttls
+      SMTP_USERNAME: bastion
       EXECUTION_START_TTL_SECONDS: '900'
       LOG_LEVEL: info
       MARKETING_ORIGIN: https://bastion.test
@@ -75,6 +102,8 @@ services:
     depends_on:
       migration:
         condition: service_completed_successfully
+      mailpit:
+        condition: service_started
     ports:
       - '127.0.0.1:${PRODUCTION_SIMULATION_WEB_PORT:-3100}:3000'
     stop_grace_period: 20s
@@ -135,4 +164,5 @@ services:
     stop_grace_period: 20s
 
 volumes:
+  mailpit-data:
   postgres-data:
