@@ -1,0 +1,43 @@
+{
+  "name": "@bastion/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Server-side TypeScript SDK for the Bastion agent API",
+  "type": "module",
+  "engines": {
+    "node": ">=24.17.0 <25"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "bastion-agent": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "lint": "eslint src test",
+    "pack:inspect": "node ../../scripts/typescript-sdk-pack.mjs",
+    "test": "pnpm build && vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit && tsc -p ../../examples/sdk/typescript/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "eslint": "^9.39.4",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
+  },
+  "publishConfig": {
+    "access": "restricted"
+  }
+}

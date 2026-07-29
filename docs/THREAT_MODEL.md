@@ -71,7 +71,7 @@ Each entry states the planned MVP control. “Deferred” items are not silently
 
 - **Threat:** The agent receives/retries an allow and invokes a customer tool more than once despite a single Bastion decision.
 - **Affected assets:** Customer business systems and, in future use cases, financial/irreversible effects.
-- **Planned mitigation:** Stable decision/request IDs and request digest; exactly one Bastion execution record per decision; independent start/result idempotency; one terminal result; SDK guidance to require an eligible decision and customer-tool idempotency; demo reports remain synthetic.
+- **Planned mitigation:** Stable decision/request IDs and request digest; exactly one Bastion execution record per decision; independent start/result idempotency; one terminal result; Phase 9.3 SDKs preserve exact Bastion mutation bytes/keys and never retry customer-owned callbacks; customer-tool idempotency remains mandatory; demo reports remain synthetic.
 - **Residual risk:** Bastion is not on the execution path and cannot guarantee executor behavior or exactly-once effects.
 - **Deferred work:** Tool-side receipt protocol, signed authorization grants with audience/expiry, execution acknowledgements, connectors—only with a separately threat-modeled product expansion.
 

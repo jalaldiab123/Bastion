@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** Evolving pre-pilot architecture; implementation complete through merged Phase 9.1, with Phase 9.2 production human authentication implemented locally
+**Status:** Evolving pre-pilot architecture; implementation complete through merged Phase 9.2, with Phase 9.3 private server SDKs implemented locally
 
 ## Guiding decisions
 
@@ -12,6 +12,7 @@ This separation isolates human administrative traffic from latency-sensitive age
 
 - **Enterprise employees** use the control plane to administer organizations, agents, credentials, policies, approvals, governed history, manual incidents, telemetry controls, and audit views.
 - **External AI agents** authenticate to the runtime gateway, submit proposed actions, poll decision status, and may report an external execution lifecycle. Agents execute any allowed action outside Bastion.
+- **Server SDKs** wrap the existing agent HTTP contract for TypeScript/Node.js and Python. They preserve exact mutation bytes and idempotency keys across safe retries but never execute or retry customer-owned tool effects.
 - **Bastion control plane** owns human-facing administrative and review workflows.
 - **Bastion runtime plane** owns agent authentication, input validation, idempotency, policy evaluation orchestration, and decision/status APIs.
 - **PostgreSQL** stores tenant/configuration state, immutable policy versions, authorization/approval state, agent-reported execution state, manual incidents, telemetry-control settings, idempotency records, and audit events.

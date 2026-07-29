@@ -113,4 +113,29 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ['packages/sdk-typescript/src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@bastion/*',
+                'drizzle-orm',
+                'drizzle-orm/*',
+                'fastify',
+                'next',
+                'pg',
+                'react',
+              ],
+              message:
+                'The agent SDK must remain independent from private workspace and framework code.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

@@ -1,11 +1,11 @@
 # Phase 9.2: Production human authentication
 
-**Status:** Implemented locally on `phase-9-2-production-human-auth`; not committed, deployed, or pilot-ready
+**Status:** Committed and merged; not deployed or pilot-ready
 
 Phase 9.2 adds invitation-only email/password authentication for the private Bastion control
 plane. The development identity adapter remains available only when explicitly selected outside
-production. Public registration, external identity providers, deployment, and Phase 9.3 SDK work
-are not part of this checkpoint.
+production. Public registration, external identity providers, deployment, and later SDK work were
+not part of this checkpoint.
 
 ## Identity and account establishment
 

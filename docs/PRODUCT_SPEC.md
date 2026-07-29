@@ -137,7 +137,7 @@ Demo sequence: configure synthetic tenant/agent/policies; submit the three cases
 
 ## Future capabilities (not MVP commitments)
 
-Potential later work includes enterprise SSO/SCIM, separation-of-duties approval rules, multi-person approvals, webhooks with signed delivery, the TypeScript SDK and packaged demo agent planned for Phase 9, automated incident detection/alerts, advanced analytics, retention/legal hold, export to customer SIEM, customer-managed encryption keys, additional credential methods (mTLS/workload identity), regional deployments, and carefully justified asynchronous delivery. Each requires explicit product validation and threat-model/ADR updates.
+Potential later work includes enterprise SSO/SCIM, separation-of-duties approval rules, multi-person approvals, webhooks with signed delivery, native integrations, browser SDKs, automated incident detection/alerts, advanced analytics, retention/legal hold, export to customer SIEM, customer-managed encryption keys, additional credential methods (mTLS/workload identity), regional deployments, and carefully justified asynchronous delivery. Private pre-release TypeScript and Python server SDKs are implemented in Phase 9.3 but are not published. Each later capability requires explicit product validation and threat-model/ADR updates.
 
 ## Open product questions
 

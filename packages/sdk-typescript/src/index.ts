@@ -1,0 +1,35 @@
+export { BastionClient, generateIdempotencyKey, validateIdempotencyKey } from './client.js';
+export type { BastionClientOptions } from './client.js';
+export {
+  AuthenticationError,
+  BastionError,
+  ConflictError,
+  NotFoundError,
+  RateLimitError,
+  ServiceUnavailableError,
+  TimeoutError,
+  TransportError,
+  UnexpectedResponseError,
+  UnsupportedSchemaVersionError,
+  ValidationError,
+} from './errors.js';
+export type {
+  AgentIdentityResponse,
+  ApprovalStatus,
+  ApprovalStatusResponse,
+  AuthorizationRequest,
+  AuthorizationResponse,
+  DecisionEffect,
+  ExecutionResultRequest,
+  ExecutionResultResponse,
+  ExecutionStartRequest,
+  ExecutionStartResponse,
+  ExecutionStatus,
+  ExecutionStatusResponse,
+  IdempotentResult,
+  JsonObject,
+  JsonScalar,
+  MatchedRule,
+  SdkLogEvent,
+  WaitForApprovalOptions,
+} from './types.js';

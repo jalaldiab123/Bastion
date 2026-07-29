@@ -293,6 +293,7 @@ try {
   dockerCompose(environmentFile, ['up', '--build', '--detach', '--wait']);
 
   run('pnpm', ['build:packages']);
+  run('node', ['scripts/python-sdk.mjs', 'test']);
   const hostDatabaseUrl = `postgresql://bastion_admin:${adminPassword}@127.0.0.1:55432/bastion_production_simulation`;
   run('pnpm', ['--filter', '@bastion/db', 'db:seed:development'], {
     env: {
@@ -489,6 +490,8 @@ try {
       NODE_ENV: 'development',
       PRODUCTION_SMOKE_GATEWAY_HOST: 'api.bastion.test',
       PRODUCTION_SMOKE_GATEWAY_URL: 'http://127.0.0.1:3101/v1/agent/whoami',
+      PRODUCTION_SMOKE_PYTHON: join(process.cwd(), '.python-sdk-venv/bin/python'),
+      PRODUCTION_SMOKE_TYPESCRIPT_CLI: join(process.cwd(), 'packages/sdk-typescript/dist/cli.js'),
     },
   });
 

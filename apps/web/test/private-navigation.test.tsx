@@ -63,6 +63,7 @@ describe('private application shell', () => {
     expect(html).toContain('Observability');
     expect(html).toContain('Incidents');
     expect(html).toContain('Data controls');
+    expect(html).toContain('Developer integration');
     expect(html).toContain('Policy simulator');
     expect(html).toContain('2 active environments');
     expect(html).toContain('href="/app/activity"');
@@ -79,6 +80,7 @@ describe('private application shell', () => {
     expect(html).toContain('Observability');
     expect(html).toContain('Incidents');
     expect(html).not.toContain('Data controls');
+    expect(html).toContain('Developer integration');
     expect(html).not.toContain('Policy simulator');
     expect(html).not.toContain('href="/app/activity"');
   });

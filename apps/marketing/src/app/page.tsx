@@ -34,7 +34,8 @@ export default function HomePage() {
             </h1>
             <p className="hero-cinematic__lead">
               Identity, policy, approvals, execution reporting, governed history, and incident
-              investigation—joined in one deliberate control path.
+              investigation—joined in one deliberate control path, with private pre-release server
+              SDKs for TypeScript and Python.
             </p>
             <div className="hero__actions">
               {publicDemoEnabled() ? (

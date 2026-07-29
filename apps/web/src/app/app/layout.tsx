@@ -92,6 +92,7 @@ export default async function ControlPlaneLayout({ children }: Readonly<{ childr
         ...(hasPermission(session.role, 'data_controls:view')
           ? [{ href: '/app/data-controls', icon: 'lock' as const, label: 'Data controls' }]
           : []),
+        { href: '/app/developer', icon: 'activity', label: 'Developer integration' },
       ],
     },
     {

@@ -1,0 +1,58 @@
+[build-system]
+requires = ["hatchling==1.31.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bastion-agent-sdk"
+version = "0.1.0"
+description = "Server-side Python SDK for the Bastion agent API"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+license = { text = "UNLICENSED" }
+authors = [{ name = "Bastion" }]
+dependencies = ["httpx>=0.28.1,<1.0"]
+classifiers = [
+  "Private :: Do Not Upload",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+]
+
+[project.scripts]
+bastion-agent-python = "bastion_agent.cli:main"
+
+[project.optional-dependencies]
+dev = [
+  "build==1.5.0",
+  "hatchling==1.31.0",
+  "mypy==2.3.0",
+  "pytest==9.1.1",
+  "pytest-asyncio==1.3.0",
+  "ruff==0.15.22",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bastion_agent"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/bastion_agent", "README.md", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+packages = ["bastion_agent"]
+mypy_path = "src"
