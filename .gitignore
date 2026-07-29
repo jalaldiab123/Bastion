@@ -1,4 +1,11 @@
 node_modules/
+.python-sdk-venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/*.egg-info/
+sdks/python/dist/
 .pnpm-store/
 .next/
 dist/

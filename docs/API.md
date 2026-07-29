@@ -1,5 +1,10 @@
 # Runtime API
 
+The checked-in OpenAPI 3.1 representation of the agent-facing subset is
+[`contracts/agent-api/openapi.json`](../contracts/agent-api/openapi.json). The contract covers only
+the existing whoami, authorize, approval-status, execution-start, execution-result, and
+execution-status routes; it does not introduce a second API.
+
 This document describes the implemented pre-pilot runtime contracts. It is not a production
 stability or availability commitment. Every endpoint is served by the gateway and returns
 `Cache-Control: no-store`.

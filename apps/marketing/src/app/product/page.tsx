@@ -127,14 +127,16 @@ export default function ProductPage() {
           </p>
           <div className="future-panel">
             <div>
-              <p className="eyebrow">Upcoming</p>
-              <h2>SDKs, integrations, and operational automation</h2>
+              <p className="eyebrow">Available now / Upcoming next</p>
+              <h2>Server SDKs with explicit lifecycle control</h2>
             </div>
             <p>
-              SDKs, native tool integrations, independently verified execution, automated incident
-              detection, advanced analytics, alerts, and export workflows are planned
-              capabilities—not current product claims. Governed history, bounded observability,
-              manual incidents, and environment-level telemetry controls are available today.
+              Private pre-release TypeScript and Python SDKs wrap the existing agent API while
+              preserving caller-owned idempotency and execution. Native tool integrations,
+              independently verified execution, automated incident detection, advanced analytics,
+              alerts, and export workflows remain planned capabilities—not current product claims.
+              Governed history, bounded observability, manual incidents, and telemetry controls are
+              available today.
             </p>
           </div>
         </div>

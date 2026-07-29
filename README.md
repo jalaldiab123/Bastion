@@ -2,8 +2,9 @@
 
 Bastion is the internal codename for a planned B2B authorization, human-approval, monitoring, and
 audit platform for enterprise AI agents. Product implementation is complete through merged
-**Phase 9.1 production foundations**. Phase 9.2 adds invitation-only production password
-authentication, MFA, recovery, and session controls locally. It remains an unfinished pre-pilot build,
+**Phase 9.2 production human authentication**. Phase 9.3 adds private pre-release TypeScript and
+Python server SDKs, a minimal agent CLI, compatibility contracts, and developer guidance locally.
+It remains an unfinished pre-pilot build,
 not a production-ready or externally deployed product.
 
 The implemented scope remains deliberately small: the Phase 1 foundation plus synthetic
@@ -18,7 +19,7 @@ execution start/result records, derived governed history, bounded analysis, manu
 environment-scoped controls for new optional telemetry. The synthetic identity adapter remains for
 explicit local development only; production password mode rejects it. Bastion
 does not execute or independently verify actions, issue execution permits, provide enterprise
-identity, provide SDK behavior, automate alerts/remediation, enforce retention/export, or connect
+identity, publish SDK packages, automate alerts/remediation, enforce retention/export, or connect
 its synthetic invoice examples to a payment processor.
 
 The monorepo now contains exactly two websites: the private customer control plane in `apps/web` and
@@ -389,12 +390,13 @@ pnpm exec vitest run apps/gateway/test/execution-socket.integration.test.ts \
 - [Phase 8.6 pre-Phase 9 hardening](docs/PHASE_8_6_PRE_PHASE_9_HARDENING.md)
 - [Phase 9.1 production foundation](docs/PHASE_9_1_PRODUCTION_FOUNDATION.md)
 - [Phase 9.2 production human authentication](docs/PHASE_9_2_PRODUCTION_HUMAN_AUTH.md)
+- [Phase 9.3 agent SDKs and developer tooling](docs/PHASE_9_3_AGENT_SDKS.md)
+- [SDK quickstart](docs/sdk/QUICKSTART.md)
 - [Production operations runbooks](docs/operations/)
 - [Runtime API](docs/API.md)
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 9.2 adds a production-compatible human identity path but no deployment. Bastion does not
-execute tools, independently verify outcomes, issue permits, add enterprise SSO, add SDK behavior,
-automate alerts/remediation, enforce retention/export, create external infrastructure, or begin
-Phase 9.3.
+Phase 9.3 adds private, locally built server SDKs but no package publication or deployment. Bastion
+does not execute tools, independently verify outcomes, issue permits, add enterprise SSO, automate
+alerts/remediation, enforce retention/export, create external infrastructure, or begin Phase 9.4.

@@ -1,0 +1,473 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Bastion Agent API",
+    "version": "1.0.0",
+    "description": "Server-to-server API for agent identity, authorization, approval status, and agent-reported execution lifecycle. Bastion does not execute customer tools."
+  },
+  "servers": [{ "url": "https://gateway.bastion.example" }],
+  "security": [{ "agentCredential": [] }],
+  "paths": {
+    "/v1/agent/whoami": {
+      "get": {
+        "operationId": "getAgentIdentity",
+        "responses": {
+          "200": {
+            "description": "Authenticated identity",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AgentIdentity" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/v1/authorize": {
+      "post": {
+        "operationId": "authorize",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AuthorizationRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Durable authorization decision",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuthorizationResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/v1/approval-requests/{approvalRequestId}": {
+      "get": {
+        "operationId": "getApprovalStatus",
+        "parameters": [{ "$ref": "#/components/parameters/ApprovalRequestId" }],
+        "responses": {
+          "200": {
+            "description": "Approval lifecycle status",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ApprovalStatus" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/v1/executions": {
+      "post": {
+        "operationId": "startExecution",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ExecutionStartRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Execution start recorded",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExecutionStartResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/v1/executions/{executionId}/result": {
+      "post": {
+        "operationId": "reportExecutionResult",
+        "parameters": [
+          { "$ref": "#/components/parameters/ExecutionId" },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ExecutionResultRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Terminal result recorded",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExecutionResultResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/v1/executions/{executionId}": {
+      "get": {
+        "operationId": "getExecutionStatus",
+        "parameters": [{ "$ref": "#/components/parameters/ExecutionId" }],
+        "responses": {
+          "200": {
+            "description": "Execution lifecycle status",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ExecutionStatus" } }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "agentCredential": { "type": "http", "scheme": "bearer" } },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        }
+      },
+      "ApprovalRequestId": {
+        "name": "approvalRequestId",
+        "in": "path",
+        "required": true,
+        "schema": { "$ref": "#/components/schemas/Uuid" }
+      },
+      "ExecutionId": {
+        "name": "executionId",
+        "in": "path",
+        "required": true,
+        "schema": { "$ref": "#/components/schemas/Uuid" }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Malformed request",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Unauthorized": {
+        "description": "Authentication failed",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "NotFound": {
+        "description": "Resource unavailable",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Conflict": {
+        "description": "Request conflict",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "RateLimited": {
+        "description": "Rate limited",
+        "headers": { "Retry-After": { "schema": { "type": "integer", "minimum": 1 } } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Unavailable": {
+        "description": "Service unavailable",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
+    "schemas": {
+      "Uuid": { "type": "string", "format": "uuid" },
+      "Timestamp": { "type": "string", "format": "date-time" },
+      "JsonScalar": {
+        "oneOf": [
+          { "type": "string" },
+          { "type": "number" },
+          { "type": "boolean" },
+          { "type": "null" }
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["error", "requestId", "schemaVersion"],
+        "properties": {
+          "error": { "type": "string" },
+          "requestId": { "type": "string" },
+          "schemaVersion": { "const": 1 }
+        }
+      },
+      "AuthorizationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["action", "schemaVersion", "tool"],
+        "properties": {
+          "action": { "type": "string" },
+          "approvalContext": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/components/schemas/JsonScalar" }
+          },
+          "attributes": { "type": "object" },
+          "resourceType": { "type": "string" },
+          "schemaVersion": { "const": 1 },
+          "tool": { "type": "string" }
+        }
+      },
+      "MatchedRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "effect",
+          "policyId",
+          "policyKey",
+          "policyVersion",
+          "policyVersionId",
+          "reasonCode",
+          "ruleKey"
+        ],
+        "properties": {
+          "effect": { "enum": ["allow", "approval_required", "deny"] },
+          "policyId": { "$ref": "#/components/schemas/Uuid" },
+          "policyKey": { "type": "string" },
+          "policyVersion": { "type": "integer", "minimum": 1 },
+          "policyVersionId": { "$ref": "#/components/schemas/Uuid" },
+          "reasonCode": { "type": "string" },
+          "ruleKey": { "type": "string" }
+        }
+      },
+      "AuthorizationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "decidedAt",
+          "decisionId",
+          "defaulted",
+          "effect",
+          "engineVersion",
+          "idempotentReplay",
+          "matchedRules",
+          "reasonCode",
+          "requestId",
+          "schemaVersion",
+          "systemFailure"
+        ],
+        "properties": {
+          "approval": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["approvalRequestId", "expiresAt", "status", "statusPath"],
+            "properties": {
+              "approvalRequestId": { "$ref": "#/components/schemas/Uuid" },
+              "expiresAt": {
+                "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }]
+              },
+              "status": { "enum": ["pending", "approved", "rejected", "expired"] },
+              "statusPath": { "type": "string" }
+            }
+          },
+          "decidedAt": { "$ref": "#/components/schemas/Timestamp" },
+          "decisionId": { "$ref": "#/components/schemas/Uuid" },
+          "defaulted": { "type": "boolean" },
+          "effect": { "enum": ["allow", "approval_required", "deny"] },
+          "engineVersion": { "type": "string" },
+          "idempotentReplay": { "type": "boolean" },
+          "matchedRules": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MatchedRule" }
+          },
+          "reasonCode": { "type": "string" },
+          "requestId": { "$ref": "#/components/schemas/Uuid" },
+          "schemaVersion": { "const": 2 },
+          "systemFailure": { "type": "boolean" }
+        }
+      },
+      "ApprovalStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "approvalRequestId",
+          "authorizationDecisionId",
+          "authorizationRequestId",
+          "createdAt",
+          "pendingExpiresAt",
+          "resolvedAt",
+          "schemaVersion",
+          "status",
+          "validUntil"
+        ],
+        "properties": {
+          "approvalRequestId": { "$ref": "#/components/schemas/Uuid" },
+          "authorizationDecisionId": { "$ref": "#/components/schemas/Uuid" },
+          "authorizationRequestId": { "$ref": "#/components/schemas/Uuid" },
+          "createdAt": { "$ref": "#/components/schemas/Timestamp" },
+          "pendingExpiresAt": { "$ref": "#/components/schemas/Timestamp" },
+          "reasonCode": { "const": "REJECTED_BY_HUMAN" },
+          "resolvedAt": {
+            "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }]
+          },
+          "schemaVersion": { "const": 1 },
+          "status": { "enum": ["pending", "approved", "rejected", "expired"] },
+          "validUntil": {
+            "oneOf": [{ "$ref": "#/components/schemas/Timestamp" }, { "type": "null" }]
+          }
+        }
+      },
+      "ExecutionStartRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authorizationDecisionId", "schemaVersion"],
+        "properties": {
+          "authorizationDecisionId": { "$ref": "#/components/schemas/Uuid" },
+          "externalReference": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "schemaVersion": { "const": 1 }
+        }
+      },
+      "ExecutionStartResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "authorizationDecisionId",
+          "authorizationRequestId",
+          "executionId",
+          "idempotentReplay",
+          "schemaVersion",
+          "startedAt",
+          "status"
+        ],
+        "properties": {
+          "authorizationDecisionId": { "$ref": "#/components/schemas/Uuid" },
+          "authorizationRequestId": { "$ref": "#/components/schemas/Uuid" },
+          "executionId": { "$ref": "#/components/schemas/Uuid" },
+          "idempotentReplay": { "type": "boolean" },
+          "schemaVersion": { "const": 1 },
+          "startedAt": { "$ref": "#/components/schemas/Timestamp" },
+          "status": { "const": "started" }
+        }
+      },
+      "ExecutionResultRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["outcome", "schemaVersion"],
+        "properties": {
+          "outcome": { "enum": ["succeeded", "failed"] },
+          "resultCode": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{2,63}$" },
+          "resultMetadata": {
+            "type": "object",
+            "maxProperties": 16,
+            "additionalProperties": { "$ref": "#/components/schemas/JsonScalar" }
+          },
+          "schemaVersion": { "const": 1 }
+        }
+      },
+      "ExecutionResultResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "executionId",
+          "idempotentReplay",
+          "reportedAt",
+          "resultCode",
+          "schemaVersion",
+          "startedAt",
+          "status"
+        ],
+        "properties": {
+          "executionId": { "$ref": "#/components/schemas/Uuid" },
+          "idempotentReplay": { "type": "boolean" },
+          "reportedAt": { "$ref": "#/components/schemas/Timestamp" },
+          "resultCode": { "type": ["string", "null"] },
+          "schemaVersion": { "const": 1 },
+          "startedAt": { "$ref": "#/components/schemas/Timestamp" },
+          "status": { "enum": ["succeeded", "failed"] }
+        }
+      },
+      "ExecutionStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "authorizationDecisionId",
+          "authorizationRequestId",
+          "executionId",
+          "reportedAt",
+          "resultCode",
+          "schemaVersion",
+          "startedAt",
+          "status"
+        ],
+        "properties": {
+          "authorizationDecisionId": { "$ref": "#/components/schemas/Uuid" },
+          "authorizationRequestId": { "$ref": "#/components/schemas/Uuid" },
+          "executionId": { "$ref": "#/components/schemas/Uuid" },
+          "reportedAt": { "type": ["string", "null"], "format": "date-time" },
+          "resultCode": { "type": ["string", "null"] },
+          "schemaVersion": { "const": 1 },
+          "startedAt": { "$ref": "#/components/schemas/Timestamp" },
+          "status": { "enum": ["started", "succeeded", "failed"] }
+        }
+      },
+      "AgentIdentity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["identity", "requestId", "service", "status", "timestamp"],
+        "properties": {
+          "identity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "agentDisplayName",
+              "agentId",
+              "agentStatus",
+              "credentialPublicPrefix",
+              "environmentId",
+              "organizationId"
+            ],
+            "properties": {
+              "agentDisplayName": { "type": "string" },
+              "agentId": { "$ref": "#/components/schemas/Uuid" },
+              "agentStatus": { "const": "active" },
+              "credentialPublicPrefix": { "type": "string" },
+              "environmentId": { "$ref": "#/components/schemas/Uuid" },
+              "organizationId": { "$ref": "#/components/schemas/Uuid" }
+            }
+          },
+          "requestId": { "$ref": "#/components/schemas/Uuid" },
+          "service": { "const": "bastion-gateway" },
+          "status": { "const": "authenticated" },
+          "timestamp": { "$ref": "#/components/schemas/Timestamp" }
+        }
+      }
+    }
+  }
+}

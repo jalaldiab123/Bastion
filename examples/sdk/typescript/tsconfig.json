@@ -1,0 +1,11 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": "../../..",
+    "noEmit": true,
+    "paths": {
+      "@bastion/sdk": ["packages/sdk-typescript/src/index.ts"]
+    }
+  },
+  "include": ["./*.ts"]
+}

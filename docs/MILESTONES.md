@@ -168,10 +168,11 @@ Phase 9 is intentionally split into five reviewed checkpoints:
 5. **Phase 9.5:** customer onboarding, pilot documentation, support operations, final security
    review, and pilot-readiness gate.
 
-Phase 9.2 is the current implementation gate. Phase 9.1 merged fail-closed production
+Phase 9.3 is the current implementation gate. Phase 9.1 merged fail-closed production
 configuration, pinned non-root OCI targets, distinct migration/runtime database boundaries,
 graceful lifecycle controls, secure HTTP/logging defaults, hardened CI, runbooks, and an isolated
-local production simulation. Phase 9.2 adds invitation-only password authentication, verifier-only
+local production simulation. Phase 9.2 merged invitation-only password authentication, verifier-only
 recovery and invitation tokens, TOTP MFA, server-side session controls, and SMTP delivery. It does
-not create external infrastructure, enterprise SSO, SDKs, backup/monitoring evidence, or a
-pilot-readiness claim. Phases 9.3–9.5 remain unimplemented.
+not create external infrastructure or enterprise SSO. Phase 9.3 adds private TypeScript and Python
+server SDKs, a minimal CLI, a versioned contract, shared fixtures, and local integration tooling.
+Packages remain unpublished, and Phase 9.4–9.5 remain unimplemented.

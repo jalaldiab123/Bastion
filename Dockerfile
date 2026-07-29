@@ -18,6 +18,7 @@ COPY packages/db/package.json ./packages/db/package.json
 COPY packages/mail/package.json ./packages/mail/package.json
 COPY packages/observability/package.json ./packages/observability/package.json
 COPY packages/policy-engine/package.json ./packages/policy-engine/package.json
+COPY packages/sdk-typescript/package.json ./packages/sdk-typescript/package.json
 COPY packages/shared/package.json ./packages/shared/package.json
 COPY packages/ui/package.json ./packages/ui/package.json
 RUN pnpm install --frozen-lockfile

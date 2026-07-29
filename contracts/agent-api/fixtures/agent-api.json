@@ -1,0 +1,231 @@
+{
+  "authorization": {
+    "request": {
+      "action": "create",
+      "approvalContext": { "ticket": "SYNTHETIC-42" },
+      "attributes": { "amount": 1250 },
+      "resourceType": "payment",
+      "schemaVersion": 1,
+      "tool": "payments"
+    },
+    "response": {
+      "decidedAt": "2026-07-20T12:00:00.000Z",
+      "decisionId": "22222222-2222-4222-8222-222222222222",
+      "defaulted": false,
+      "effect": "allow",
+      "engineVersion": "1.0.0",
+      "idempotentReplay": false,
+      "matchedRules": [],
+      "reasonCode": "PAYMENT_ALLOWED",
+      "requestId": "11111111-1111-4111-8111-111111111111",
+      "schemaVersion": 2,
+      "systemFailure": false
+    }
+  },
+  "authorizationResponses": {
+    "allow": {
+      "decidedAt": "2026-07-20T12:00:00.000Z",
+      "decisionId": "22222222-2222-4222-8222-222222222222",
+      "defaulted": false,
+      "effect": "allow",
+      "engineVersion": "1.0.0",
+      "idempotentReplay": false,
+      "matchedRules": [],
+      "reasonCode": "PAYMENT_ALLOWED",
+      "requestId": "11111111-1111-4111-8111-111111111111",
+      "schemaVersion": 2,
+      "systemFailure": false
+    },
+    "deny": {
+      "decidedAt": "2026-07-20T12:00:00.000Z",
+      "decisionId": "22222222-2222-4222-8222-222222222223",
+      "defaulted": false,
+      "effect": "deny",
+      "engineVersion": "1.0.0",
+      "idempotentReplay": false,
+      "matchedRules": [],
+      "reasonCode": "PAYMENT_DENIED",
+      "requestId": "11111111-1111-4111-8111-111111111112",
+      "schemaVersion": 2,
+      "systemFailure": false
+    },
+    "approvalRequired": {
+      "approval": {
+        "approvalRequestId": "33333333-3333-4333-8333-333333333333",
+        "expiresAt": "2026-07-20T12:15:00.000Z",
+        "status": "pending",
+        "statusPath": "/v1/approval-requests/33333333-3333-4333-8333-333333333333"
+      },
+      "decidedAt": "2026-07-20T12:00:00.000Z",
+      "decisionId": "22222222-2222-4222-8222-222222222224",
+      "defaulted": false,
+      "effect": "approval_required",
+      "engineVersion": "1.0.0",
+      "idempotentReplay": false,
+      "matchedRules": [],
+      "reasonCode": "PAYMENT_REVIEW",
+      "requestId": "11111111-1111-4111-8111-111111111113",
+      "schemaVersion": 2,
+      "systemFailure": false
+    }
+  },
+  "approvalStatus": {
+    "approvalRequestId": "33333333-3333-4333-8333-333333333333",
+    "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+    "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+    "createdAt": "2026-07-20T12:00:00.000Z",
+    "pendingExpiresAt": "2026-07-20T12:15:00.000Z",
+    "resolvedAt": null,
+    "schemaVersion": 1,
+    "status": "pending",
+    "validUntil": null
+  },
+  "approvalStatuses": {
+    "pending": {
+      "approvalRequestId": "33333333-3333-4333-8333-333333333333",
+      "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+      "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+      "createdAt": "2026-07-20T12:00:00.000Z",
+      "pendingExpiresAt": "2026-07-20T12:15:00.000Z",
+      "resolvedAt": null,
+      "schemaVersion": 1,
+      "status": "pending",
+      "validUntil": null
+    },
+    "approved": {
+      "approvalRequestId": "33333333-3333-4333-8333-333333333333",
+      "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+      "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+      "createdAt": "2026-07-20T12:00:00.000Z",
+      "pendingExpiresAt": "2026-07-20T12:15:00.000Z",
+      "resolvedAt": "2026-07-20T12:02:00.000Z",
+      "schemaVersion": 1,
+      "status": "approved",
+      "validUntil": "2026-07-20T12:12:00.000Z"
+    },
+    "rejected": {
+      "approvalRequestId": "33333333-3333-4333-8333-333333333333",
+      "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+      "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+      "createdAt": "2026-07-20T12:00:00.000Z",
+      "pendingExpiresAt": "2026-07-20T12:15:00.000Z",
+      "reasonCode": "REJECTED_BY_HUMAN",
+      "resolvedAt": "2026-07-20T12:02:00.000Z",
+      "schemaVersion": 1,
+      "status": "rejected",
+      "validUntil": null
+    },
+    "expired": {
+      "approvalRequestId": "33333333-3333-4333-8333-333333333333",
+      "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+      "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+      "createdAt": "2026-07-20T12:00:00.000Z",
+      "pendingExpiresAt": "2026-07-20T12:15:00.000Z",
+      "resolvedAt": null,
+      "schemaVersion": 1,
+      "status": "expired",
+      "validUntil": null
+    }
+  },
+  "executionStart": {
+    "request": {
+      "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+      "externalReference": "synthetic-run-42",
+      "schemaVersion": 1
+    },
+    "response": {
+      "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+      "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+      "executionId": "44444444-4444-4444-8444-444444444444",
+      "idempotentReplay": false,
+      "schemaVersion": 1,
+      "startedAt": "2026-07-20T12:01:00.000Z",
+      "status": "started"
+    }
+  },
+  "executionResult": {
+    "request": {
+      "outcome": "succeeded",
+      "resultCode": "COMPLETED",
+      "resultMetadata": { "attempt": 1, "synthetic": true },
+      "schemaVersion": 1
+    },
+    "response": {
+      "executionId": "44444444-4444-4444-8444-444444444444",
+      "idempotentReplay": false,
+      "reportedAt": "2026-07-20T12:02:00.000Z",
+      "resultCode": "COMPLETED",
+      "schemaVersion": 1,
+      "startedAt": "2026-07-20T12:01:00.000Z",
+      "status": "succeeded"
+    }
+  },
+  "executionStatus": {
+    "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+    "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+    "executionId": "44444444-4444-4444-8444-444444444444",
+    "reportedAt": "2026-07-20T12:02:00.000Z",
+    "resultCode": "COMPLETED",
+    "schemaVersion": 1,
+    "startedAt": "2026-07-20T12:01:00.000Z",
+    "status": "succeeded"
+  },
+  "executionStatuses": {
+    "started": {
+      "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+      "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+      "executionId": "44444444-4444-4444-8444-444444444444",
+      "reportedAt": null,
+      "resultCode": null,
+      "schemaVersion": 1,
+      "startedAt": "2026-07-20T12:01:00.000Z",
+      "status": "started"
+    },
+    "succeeded": {
+      "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+      "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+      "executionId": "44444444-4444-4444-8444-444444444444",
+      "reportedAt": "2026-07-20T12:02:00.000Z",
+      "resultCode": "COMPLETED",
+      "schemaVersion": 1,
+      "startedAt": "2026-07-20T12:01:00.000Z",
+      "status": "succeeded"
+    },
+    "failed": {
+      "authorizationDecisionId": "22222222-2222-4222-8222-222222222222",
+      "authorizationRequestId": "11111111-1111-4111-8111-111111111111",
+      "executionId": "44444444-4444-4444-8444-444444444445",
+      "reportedAt": "2026-07-20T12:02:00.000Z",
+      "resultCode": "UPSTREAM_FAILED",
+      "schemaVersion": 1,
+      "startedAt": "2026-07-20T12:01:00.000Z",
+      "status": "failed"
+    }
+  },
+  "errors": {
+    "authentication": {
+      "body": { "error": "unauthorized", "requestId": "safe-request", "schemaVersion": 1 },
+      "status": 401
+    },
+    "conflict": {
+      "body": { "error": "conflict", "requestId": "safe-request", "schemaVersion": 1 },
+      "status": 409
+    },
+    "rateLimit": {
+      "body": { "error": "rate_limited", "requestId": "safe-request", "schemaVersion": 1 },
+      "retryAfter": "2",
+      "status": 429
+    },
+    "serviceUnavailable": {
+      "body": { "error": "service_unavailable", "requestId": "safe-request", "schemaVersion": 1 },
+      "status": 503
+    },
+    "validation": {
+      "body": { "error": "invalid_request", "requestId": "safe-request", "schemaVersion": 1 },
+      "status": 400
+    }
+  },
+  "unsupportedResponse": { "schemaVersion": 99 },
+  "malformedResponse": "{\"schemaVersion\":1,",
+  "idempotencyKey": "synthetic-fixture-key-0001"
+}
