@@ -8,6 +8,7 @@ import {
 } from '@bastion/audit';
 import {
   hashPolicyDocument,
+  SUPPORT_REFUND_POLICY,
   POLICY_ENGINE_VERSION,
   type PolicyDocument,
 } from '@bastion/policy-engine';
@@ -77,6 +78,10 @@ const DEMO_POLICIES = {
   payment: {
     id: '64000000-0000-4000-8000-000000000001',
     versionId: '64100000-0000-4000-8000-000000000001',
+  },
+  refund: {
+    id: '64000000-0000-4000-8000-000000000004',
+    versionId: '64100000-0000-4000-8000-000000000004',
   },
   support: {
     id: '64000000-0000-4000-8000-000000000002',
@@ -413,6 +418,7 @@ export async function seedDevelopmentDemoWorkspace(
       .values({
         agentId: DEMO_AGENTS.invoice,
         createdAt: minutesBefore(now, 7_900),
+        credentialScope: 'agent',
         createdByUserId: OWNER_ID,
         expiresAt: null,
         id: DEMO_CREDENTIAL_ID,
@@ -427,6 +433,7 @@ export async function seedDevelopmentDemoWorkspace(
       })
       .onConflictDoUpdate({
         set: {
+          credentialScope: 'agent',
           label: 'Non-retrievable demo decision credential',
           lastUsedAt: minutesBefore(now, 8),
         },
@@ -453,6 +460,16 @@ export async function seedDevelopmentDemoWorkspace(
         key: 'customer-message-review',
         status: 'active' as const,
         versionId: DEMO_POLICIES.support.versionId,
+      },
+      {
+        description: 'Synthetic support refunds by amount threshold; no real money.',
+        displayName: 'Support refund controls',
+        document: SUPPORT_REFUND_POLICY,
+        environmentId: DEMO_ENVIRONMENTS.staging,
+        id: DEMO_POLICIES.refund.id,
+        key: 'support-refund-controls',
+        status: 'active' as const,
+        versionId: DEMO_POLICIES.refund.versionId,
       },
       {
         description: 'Archived policy retained to demonstrate policy lifecycle history.',
