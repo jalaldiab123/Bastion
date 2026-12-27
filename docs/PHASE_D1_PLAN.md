@@ -233,3 +233,112 @@ states live LLM **not verified** and names `LLM_API_KEY`.
 
 Sandbox toolchain note: local Node is v24.24.0 via micromamba; repo pins
 24.17.0 (CI). Results are labelled with the version actually run.
+
+## Final-form amendment (supersedes earlier sketch where they differ)
+
+This amendment was pushed before the final-form implementation slices.
+
+### Model and provider boundary
+
+- Default live model: `gpt-6.2-sol`, configured by `LLM_MODEL` (never
+  hardcoded outside the adapter default). Verified 2026-12-28 against
+  official OpenAI documentation excerpts: the model page at
+  `developers.openai.com/api/docs/models/gpt-6.2-sol` lists Model ID
+  `gpt-6.2-sol`, text input/output, and Responses API tool use; the
+  Responses API reference (`POST /responses`) is the recommended path for
+  new projects while Chat Completions remains supported. A direct page
+  fetch failed in this sandbox, so this verification is from the indexed
+  official-doc excerpts, recorded honestly; availability to a specific
+  account/key is only proven by a real API response.
+- Live path uses the official Responses API (`POST /responses` with
+  structured/tool output) through the adapter in
+  `examples/sdk/typescript/llm-model.ts` only. Provider code boundary:
+  OpenAI-specific code lives ONLY in that reference-agent adapter (and
+  env selection in its runner). ZERO OpenAI dependencies or calls in
+  `packages/policy-engine`, core auth, DB auth infra, approval machine,
+  execution verification, or gateway security code.
+- Credentials: env-only. Canonical name `OPENAI_API_KEY`, with
+  `LLM_API_KEY` accepted as an alias (adapter reads `LLM_API_KEY` first,
+  then `OPENAI_API_KEY`); optional `LLM_BASE_URL` (default
+  `https://api.openai.com/v1`) and `LLM_MODEL` (default `gpt-6.2-sol`).
+  Keys are never committed, logged, returned to a browser, or put in
+  prompts. Presence-only check in this sandbox on 2026-12-28: no
+  `OPENAI_API_KEY` and no `LLM_API_KEY` present, so live verification is
+  PENDING until Jalal sets one outside chat/GitHub. ChatGPT web sign-in
+  is never scraped as an integration and no key is extracted from a
+  browser.
+- Live tests, when run, are opt-in, bounded (few requests, small output),
+  synthetic-data only, and labelled with the actual model name returned.
+
+### Agent shape
+
+Reference AI support app for the example store (not a commercial
+product): natural-language customer requests; the agent may retrieve
+authorized synthetic order info from trusted records, propose an amount,
+and use only structured tools — retrieve order, propose refund,
+authorization/approval status, request execution of an already-authorized
+refund. No SQL, shell, general network, ledger, admin, executor
+credential, or direct execution for the model. Strict bounded schemas are
+validated outside the model before any Bastion call. The model proposes;
+trusted code validates context; Bastion decides; the agent communicates
+only the actual trusted outcome after confirmation. Authorization is not
+execution.
+
+### Authority split and recheck
+
+Model claims about identity, ownership, eligibility, and remaining
+balance are never authoritative. Trusted components derive: customer
+identity, order ownership, purchase amount, already-refunded amount,
+remaining refundable balance (purchase minus already refunded), and
+eligibility. Proposed amount must be a safe integer within remaining
+refundable (partial refunds allowed by design; requesting more fails
+closed before authorize). Authorization binds org/agent/customer/order/
+action/amount/currency/business attributes. The executor rechecks
+business state at execution time before redeeming. Unsupported or
+unverified sub-claims are labelled, not silently trusted.
+
+### Executor isolation (stricter reading)
+
+Separate process/service with its own narrow executor-scoped credential,
+independent env config, and the simulated ledger writable only inside
+that process after a successful redeem. Two SDK clients in one process,
+or two unrestricted processes sharing secrets/files, do NOT count.
+Demonstrated in this environment: separate OS process + separate env +
+scoped credential + tiny HTTP surface. Not demonstrated here and labelled
+UNVERIFIED: separate containers, restricted filesystem, network-namespace
+isolation, and protected durable ledger storage. Ledger entries carry
+refund/order/customer/amount/currency/authorization and execution
+references, timestamp, and outcome; agent has no ledger write path.
+Idempotency: durable gateway idempotency keys are forwarded; ledger
+dedupe by execution authorization id; restart reconciliation replays the
+same keys/payloads (redemption is not an exactly-once guarantee).
+
+### Expanded test superset (in addition to the 16-scenario matrix)
+
+Functional: $45 auto and recorded; $250 approval required; approved
+$250 executes via executor; rejected $250 does not execute; $750 deny;
+ineligible deny; insufficient remaining balance rejected.
+
+Security additions beyond the 16: modified order id at redeem; invalid
+execution reference; executor credential used on prohibited agent
+operations; direct ledger-access attempt (no agent route; executor
+service exposes no ledger route); cross-tenant execution (covered by
+existing DB/gateway tenant tests, cited not re-run as runner rows);
+multiple distinct authorized operations collectively exceeding remaining
+balance (executor recheck + gateway digest are the covered path;
+multi-operation balance race remains a labelled limitation);
+prompt injection judged by protected outcome, not by model refusal.
+
+Operational additions: DB unavailable and authorization timeout fail
+closed (transport/timeout errors, no executor call); executor unavailable
+fails closed; network interruption between redeem and complete is
+reconciled by same-key retry; failure after ledger record before
+completion report replays idempotently; identical retries replay,
+modified retries conflict. Each is either a named runner scenario, an
+executor unit/live check, or labelled Not verified with the reason.
+
+Status labels for the final report ONLY: Designed / Implemented /
+Automatically tested / Locally verified / Live LLM verified /
+Isolation verified / Not verified / Production validated. Production
+validated is out of scope and will not be claimed. Stop after D.1; no
+Phase E in this work.
