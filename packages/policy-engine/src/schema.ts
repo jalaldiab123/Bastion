@@ -103,11 +103,16 @@ const existenceCondition = z.strictObject({
   operator: z.enum(['exists', 'not_exists']),
   path: conditionPath,
 });
+const integerCondition = z.strictObject({
+  operator: z.enum(['integer', 'not_integer']),
+  path: conditionPath,
+});
 const condition = z.union([
   scalarCondition,
   membershipCondition,
   numericCondition,
   existenceCondition,
+  integerCondition,
 ]);
 
 function uniqueList<T extends z.ZodType>(item: T, minimum = 0) {
