@@ -182,6 +182,10 @@ path in scenarios 2-3. Troubleshooting: missing `--tsconfig` breaks
 `@bastion/sdk` resolution for examples; examples tests need their local
 vitest configs (root config covers only `apps/`+`packages/`).
 
+Precise scenario labelling (reviewer gap 5): scenario 12 in the runner is _complete-without-redeem through the gateway_ (must error 409) — it does NOT attempt a direct ledger write; the no-ledger-write proof is the closed HTTP surface (`GET /ledger` 404, unknown routes 404) plus unit tests, and in spawned mode the zero entries for the bypassed id. Scenario 15 in SDK mode is replay-only (`restarted=false`, ledger 0/0, no executor ledger surface in-process); the genuine process-restart proof is spawned mode only (`restarted=true; ledgerBefore=1 ledgerAfter=1`, durable JSONL dedupe). Never quote SDK-mode 15 as a restart proof.
+
+Reproduction — canonical setup (do these first, then the executor README): `pnpm install --frozen-lockfile`, `pnpm infra:up` (local PostgreSQL), `pnpm db:migrate`, then start the gateway (`pnpm dev` or the gateway start command in the root README). `DATABASE_URL` must point at that Postgres. Issue an agent-scoped and an executor-scoped credential for your agent (control plane / seeded dev session as in `examples/sdk/typescript/simulated-agent-test-ground.ts`), export the agent credential only to the agent process and the executor credential only via `BASTION_EXECUTOR_CREDENTIAL` to the executor service. The runner harness seeds and publishes `SUPPORT_REFUND_POLICY` itself; a standalone external gateway needs a published refund policy with `issue_refund` allow/approval/deny rules (thresholds and `order_eligible` conditions in `packages/policy-engine/src/refund-policy.ts`) before authorize calls will decide as in the scenarios. Approvals are resolved through the existing approval UI/API with the exact validated amount/order/customer shown.
+
 ## Remaining issues and next bounded step
 
 Live LLM verification pending a Jalal-set env key (exact blocker above).
