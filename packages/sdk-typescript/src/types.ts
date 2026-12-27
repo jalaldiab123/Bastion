@@ -112,7 +112,70 @@ export type AgentIdentityResponse = Readonly<{
   timestamp: string;
 }>;
 
-export type IdempotentResult<T> = Readonly<{ idempotencyKey: string; response: T }>;
+export type ExecutionAuthorizationIssueRequest = Readonly<{
+  authorizationDecisionId: string;
+  externalReference?: string | undefined;
+  schemaVersion: 1;
+}>;
+
+export type ExecutionAuthorizationIssueResponse = Readonly<{
+  authorizationDecisionId: string;
+  authorizationRequestId: string;
+  expiresAt: string;
+  executionAuthorizationId: string;
+  externalReference: string | null;
+  reference: string;
+  schemaVersion: 1;
+  status: 'issued';
+}>;
+
+export type ExecutionAuthorizationRedeemRequest = Readonly<{
+  action: string;
+  approvalContext?: Readonly<Record<string, JsonScalar>> | undefined;
+  attributes: Readonly<Record<string, unknown>>;
+  reference: string;
+  resourceType?: string | undefined;
+  schemaVersion: 1;
+  tool: string;
+}>;
+
+export type ExecutionAuthorizationRedeemResponse = Readonly<{
+  authorizationDecisionId: string;
+  authorizationRequestId: string;
+  canonicalRequestDigest: string;
+  executionAuthorizationId: string;
+  externalReference: string | null;
+  presentedParams: Readonly<{
+    action: string;
+    approvalContext: Readonly<Record<string, JsonScalar>> | null;
+    attributes: Readonly<Record<string, unknown>>;
+    resourceType: string | null;
+    tool: string;
+  }>;
+  schemaVersion: 1;
+  status: 'redeemed';
+}>;
+
+export type ExecutionAuthorizationCompleteRequest = Readonly<{
+  outcome: 'succeeded' | 'failed';
+  resultCode?: string | undefined;
+  resultMetadata?: Readonly<Record<string, JsonScalar>> | undefined;
+  schemaVersion: 1;
+}>;
+
+export type ExecutionAuthorizationCompleteResponse = Readonly<{
+  completedAt: string;
+  executionAuthorizationId: string;
+  idempotentReplay: boolean;
+  resultCode: string | null;
+  schemaVersion: 1;
+  status: 'succeeded' | 'failed';
+}>;
+
+export type IdempotentResult<T> = Readonly<{
+  idempotencyKey: string;
+  response: T;
+}>;
 export type SdkLogEvent = Readonly<{
   attempt: number;
   category: 'request_complete' | 'retry';
