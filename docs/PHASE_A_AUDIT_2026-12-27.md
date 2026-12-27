@@ -48,7 +48,7 @@ Verdicts: **retain** = keep as-is, **modify** = change, **new** = build,
   - `authorization_requests` stores only `attributesHash` / `requestHash`
     (packages/db/src/schema.ts), NOT the attributes payload. Execution
     start binds only `authorizationDecisionId + externalReference +
-    identity` (executions.ts executionStartRequestHash). Exact-action
+identity` (executions.ts executionStartRequestHash). Exact-action
     binding is therefore proven at authorize/idempotency time, NOT
     end-to-end at execution: a future executor cannot reconstruct the
     exact amount/destination from the stored record. Phase B redemption
@@ -76,7 +76,7 @@ Verdicts: **retain** = keep as-is, **modify** = change, **new** = build,
     identity - it does **not** bind the parameters the agent claims to
     execute. Altered parameters cannot be detected by the executor
     because the executor does not exist.
-  **Modify/New:** add PEP layer (Phase B). Keep start/result checks.
+    **Modify/New:** add PEP layer (Phase B). Keep start/result checks.
 - `schema.ts`: `authorization_decisions` (allow_start_valid_until,
   policy_snapshot_hash), `executions` (unique decision, unique
   org+agent+idempotency, effect/approval check constraints),
@@ -108,28 +108,28 @@ Verdicts: **retain** = keep as-is, **modify** = change, **new** = build,
 
 ## Capability map to pivot
 
-| Pivot need | State in zip | Verdict |
-|---|---|---|
-| PDP decision (allow/approve/deny) | Proven (policy-engine + authorization.ts) | Retain |
-| PAP policy admin/simulator | Present in web control plane | Retain |
-| Exact-action binding at authorize | Proven (canonical SHA-256 request hash) | Retain |
+| Pivot need                                            | State in zip                                                      | Verdict                                                         |
+| ----------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------- |
+| PDP decision (allow/approve/deny)                     | Proven (policy-engine + authorization.ts)                         | Retain                                                          |
+| PAP policy admin/simulator                            | Present in web control plane                                      | Retain                                                          |
+| Exact-action binding at authorize                     | Proven (canonical SHA-256 request hash)                           | Retain                                                          |
 | Exact binding at execution (executor verifies params) | Absent - start binds decisionId only, attributes stored hash-only | New (Phase B redemption re-verifies digest on presented params) |
-| Amount thresholds <$100 / $100-500 / >$500 | Absent (conditions:[]) | New refund policy |
-| Human approval | Proven (generic path) | Retain |
-| Final expiry before start | Proven (allowStartValidUntil / approvedValidUntil checks) | Retain |
-| Replay / concurrency safety | Proven (unique constraints, locks, idempotency) | Retain |
-| Trusted PEP isolated from agent | **Absent** - agent starts + self-reports | New (Phase B/C) |
-| PEP binds executor to exact authorized params | Absent (no executor) | New (Phase B/C) |
-| Simulated refund tool + demo agent | Absent (demo-agent empty) | New (Phase C) |
-| Real payment / money movement | Absent by design | Defer - never in reference workflow |
-| Docker PG18.4 / production boot | Not proven | Defer until after validation |
+| Amount thresholds <$100 / $100-500 / >$500            | Absent (conditions:[])                                            | New refund policy                                               |
+| Human approval                                        | Proven (generic path)                                             | Retain                                                          |
+| Final expiry before start                             | Proven (allowStartValidUntil / approvedValidUntil checks)         | Retain                                                          |
+| Replay / concurrency safety                           | Proven (unique constraints, locks, idempotency)                   | Retain                                                          |
+| Trusted PEP isolated from agent                       | **Absent** - agent starts + self-reports                          | New (Phase B/C)                                                 |
+| PEP binds executor to exact authorized params         | Absent (no executor)                                              | New (Phase B/C)                                                 |
+| Simulated refund tool + demo agent                    | Absent (demo-agent empty)                                         | New (Phase C)                                                   |
+| Real payment / money movement                         | Absent by design                                                  | Defer - never in reference workflow                             |
+| Docker PG18.4 / production boot                       | Not proven                                                        | Defer until after validation                                    |
 
 ## Phase A conclusion
 
 Preserve the infra: PDP/PAP, digest binding at authorize, approvals, expiry, replay and
 concurrency controls are real and tested in dev. The pivot's missing piece
 is narrow and specific: a trusted executor (PEP) that redeems an
-authorization for the *exact* authorized action and performs the simulated
+authorization for the _exact_ authorized action and performs the simulated
 tool call itself, so the agent cannot bypass or self-certify. That is
 Phase B design, Phase C smallest slice.
 
