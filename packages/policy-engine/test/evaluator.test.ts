@@ -67,6 +67,8 @@ describe('deterministic policy evaluation', () => {
     ['lte', 'attributes.amount', 2_000, true],
     ['gt', 'attributes.amount', 1_000, true],
     ['gte', 'attributes.amount', 2_000, true],
+    ['integer', 'attributes.amount', undefined, true],
+    ['not_integer', 'attributes.amount', undefined, false],
     ['exists', 'attributes.nullable', undefined, true],
     ['not_exists', 'attributes.missing', undefined, true],
     ['eq', 'attributes.amount', '2000', false],
