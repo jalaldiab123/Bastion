@@ -79,7 +79,7 @@ describe('validateRefundProposal strictness (zero authorize calls on rejection)'
     ).toEqual({ amount_cents: 4500, currency: 'USD', orderId: 'order-1001' });
   });
 
-  it('accepts a JSON string (chat-completions content shape)', () => {
+  it('accepts a JSON string argument shape', () => {
     expect(
       validateRefundProposal('{"orderId":"order-1001","amount_cents":4500,"currency":"USD"}'),
     ).toEqual({ amount_cents: 4500, currency: 'USD', orderId: 'order-1001' });
