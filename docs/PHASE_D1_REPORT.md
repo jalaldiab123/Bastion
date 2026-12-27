@@ -32,7 +32,7 @@ API key was present in the sandbox environment.
   (deterministic, labelled exactly `mock model — no live LLM call`) and the
   official OpenAI Responses API path (`POST /responses`, default model
   `gpt-6.2-sol`, env-only key: canonical `OPENAI_API_KEY`, alias
-  `LLM_API_KEY`; optional `LLM_BASE_URL`, `LLM_MODEL`). Model may propose
+  `LLM_API_KEY`; optional `LLM_BASE_URL`, `LLM_MODEL`) with real Responses tool calling: a single strict `propose_refund` function tool (`tool_choice='required'`, exactly-one `function_call` parsed fail-closed; zero/multiple/wrong-name/missing/non-JSON/plain-text fail closed). Model may propose
   only `{orderId, amount_cents, currency}`; extra keys, fractional/string/
   negative amounts, non-USD, unknown/prototype orderIds, orderId mismatch,
   wrong-customer and over-remaining claims fail closed before authorize.
@@ -46,7 +46,7 @@ API key was present in the sandbox environment.
   (`LLM_SANDBOX_SPAWN_EXECUTOR=1`) with durable ledger path, true restart
   in scenario 15 (spawned mode), direct-to-gateway self-redeem probe,
   `GET /ledger -> 404` bypass evidence in spawned mode.
-- `examples/sdk/typescript/llm-agent-sandbox.test.ts` — 39 unit tests
+- `examples/sdk/typescript/llm-agent-sandbox.test.ts` — 44 unit tests
   (validation with zero authorize calls, prototype orderIds, ownership,
   remaining-refundable, injection shapes, adapter selection including
   `OPENAI_API_KEY`, Responses stub-fetch shape, key never in label/errors).
@@ -124,7 +124,7 @@ Toolchain note: sandbox Node v24.24.0 / pnpm 11.11.0; repo pins Node
 24.17.0 (CI). Postgres is local PG 16.16 (queried in reports), never Docker
 PG18.4 and never production.
 
-- Unit: LLM sandbox 39/39; isolated executor 36/36.
+- Unit: LLM sandbox 44/44; isolated executor 36/36.
 - Typecheck: examples (`@bastion/sdk` typecheck incl. examples tsconfig)
   clean; executor tsconfig clean. Lint (touched files) clean. Prettier
   `--check .` clean before push.
