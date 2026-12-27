@@ -306,7 +306,6 @@ export function parseExecutionAuthorizationCompleteBody(
   });
 }
 
-
 export async function issueExecutionAuthorization(
   database: DatabaseRuntime,
   rawToken: string,
