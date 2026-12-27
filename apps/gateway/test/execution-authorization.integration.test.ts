@@ -70,7 +70,7 @@ describe.sequential('execution authorization gateway HTTP routes', () => {
   async function createAllowDecision(): Promise<string> {
     const validated = validateAuthorizationRequest({
       action: 'issue_refund',
-      attributes: { amount_cents: 5_000, currency: 'USD' },
+      attributes: { amount_cents: 5_000, currency: 'USD', order_eligible: true },
       resourceType: 'support_refund',
       schemaVersion: 1,
       tool: 'support_refund',
@@ -320,7 +320,7 @@ describe.sequential('execution authorization gateway HTTP routes', () => {
       method: 'POST',
       payload: JSON.stringify({
         action: 'issue_refund',
-        attributes: { amount_cents: 5_000, currency: 'USD' },
+        attributes: { amount_cents: 5_000, currency: 'USD', order_eligible: true },
         reference: issuedBody.reference,
         resourceType: 'support_refund',
         schemaVersion: 1,
@@ -363,7 +363,7 @@ describe.sequential('execution authorization gateway HTTP routes', () => {
       method: 'POST',
       payload: JSON.stringify({
         action: 'issue_refund',
-        attributes: { amount_cents: 5_000, currency: 'USD' },
+        attributes: { amount_cents: 5_000, currency: 'USD', order_eligible: true },
         reference: issuedBody.reference,
         resourceType: 'support_refund',
         schemaVersion: 1,
@@ -378,7 +378,7 @@ describe.sequential('execution authorization gateway HTTP routes', () => {
       method: 'POST',
       payload: JSON.stringify({
         action: 'issue_refund',
-        attributes: { amount_cents: 9_999, currency: 'USD' },
+        attributes: { amount_cents: 9_999, currency: 'USD', order_eligible: true },
         reference: issuedBody.reference,
         resourceType: 'support_refund',
         schemaVersion: 1,
