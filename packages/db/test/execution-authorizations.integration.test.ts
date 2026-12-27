@@ -62,7 +62,7 @@ describe.sequential('Phase C execution authorization enforcement', () => {
   const secondAgentId = randomUUID();
   const secondExecutorCred = issueAgentCredentialToken();
 
-  const refundAttributes = { amount_cents: 5_000, currency: 'USD' } as const;
+  const refundAttributes = { amount_cents: 5_000, currency: 'USD', order_eligible: true } as const;
 
   async function createDecision(
     effect: 'allow' | 'approval_required' | 'deny',
@@ -164,7 +164,7 @@ describe.sequential('Phase C execution authorization enforcement', () => {
   function redeemBody(reference: string, amountCents: number): Buffer {
     return body({
       action: 'issue_refund',
-      attributes: { amount_cents: amountCents, currency: 'USD' },
+      attributes: { amount_cents: amountCents, currency: 'USD', order_eligible: true },
       reference,
       resourceType: 'support_refund',
       schemaVersion: 1,
@@ -442,6 +442,7 @@ describe.sequential('Phase C execution authorization enforcement', () => {
     expect(redeemed.response.presentedParams.attributes).toEqual({
       amount_cents: 5_000,
       currency: 'USD',
+      order_eligible: true,
     });
     const completed = await completeExecutionAuthorization(
       database,
@@ -457,7 +458,7 @@ describe.sequential('Phase C execution authorization enforcement', () => {
 
   it('approval_required happy path: approved resolution can issue and redeem', async () => {
     const decision = await createDecision('approval_required', {
-      attributes: { amount_cents: 25_000, currency: 'USD' },
+      attributes: { amount_cents: 25_000, currency: 'USD', order_eligible: true },
     });
     const issued = await issueExecutionAuthorization(
       database,
