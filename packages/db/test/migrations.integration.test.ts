@@ -24,7 +24,7 @@ async function waitForDatabaseConnectionsToClose(admin: Pool, databaseName: stri
 }
 
 describe('reviewed migration chain', () => {
-  it('applies 0000 through 0010 to a disposable local database and cleans it up', async () => {
+  it('applies 0000 through 0011 to a disposable local database and cleans it up', async () => {
     const sourceUrl = parseDatabaseConfig(process.env).databaseUrl;
     assertLocalDatabaseUrl(sourceUrl, 'Migration integration test');
     const databaseName = `bastion_phase8_${randomUUID().replaceAll('-', '_')}`;
@@ -53,6 +53,7 @@ describe('reviewed migration chain', () => {
         'agent_approval_status_rate_limits',
         'agent_authorization_rate_limits',
         'agent_credentials',
+        'agent_execution_redeem_rate_limits',
         'agent_execution_status_rate_limits',
         'agent_execution_write_rate_limits',
         'agents',
@@ -63,6 +64,7 @@ describe('reviewed migration chain', () => {
         'authorization_requests',
         'email_verification_tokens',
         'environments',
+        'execution_authorizations',
         'execution_results',
         'executions',
         'human_authentication_rate_limits',
