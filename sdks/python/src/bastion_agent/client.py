@@ -11,9 +11,12 @@ from urllib.parse import urlparse
 import httpx
 
 from ._validation import (
+    CANONICAL_REQUEST_DIGEST,
     EXECUTION_REFERENCE,
     _identifier,
     canonical_json,
+    is_bounded_scalar_object,
+    is_safe_attributes,
     strict_json_loads,
     validate_authorization_request,
     validate_execution_authorization_complete_request,
@@ -1107,7 +1110,7 @@ def _execution_authorization_redeem(value: Any) -> ExecutionAuthorizationRedeemR
             )
         )
         or not isinstance(result["canonicalRequestDigest"], str)
-        or not (1 <= len(result["canonicalRequestDigest"]) <= 256)
+        or CANONICAL_REQUEST_DIGEST.fullmatch(result["canonicalRequestDigest"]) is None
         or not _optional_string(result["externalReference"])
         or not _valid_presented_params(result["presentedParams"])
     ):
@@ -1125,10 +1128,10 @@ def _valid_presented_params(value: Any) -> bool:
     resource = value["resourceType"]
     if resource is not None and not _is_identifier(resource):
         return False
-    if not isinstance(value["attributes"], dict):
+    if not is_safe_attributes(value["attributes"]):
         return False
     context = value["approvalContext"]
-    return context is None or isinstance(context, dict)
+    return context is None or is_bounded_scalar_object(context)
 
 
 def _is_identifier(value: Any) -> bool:
