@@ -27,6 +27,12 @@ import {
   executionResultResponseSchema,
   executionStartRequestSchema,
   executionStartResponseSchema,
+  executionAuthorizationCompleteResponseSchema,
+  executionAuthorizationCompleteRequestSchema,
+  executionAuthorizationIssueResponseSchema,
+  executionAuthorizationIssueRequestSchema,
+  executionAuthorizationRedeemResponseSchema,
+  executionAuthorizationRedeemRequestSchema,
   executionStatusResponseSchema,
 } from './schemas.js';
 import type {
@@ -38,6 +44,12 @@ import type {
   ExecutionResultResponse,
   ExecutionStartRequest,
   ExecutionStartResponse,
+  ExecutionAuthorizationCompleteRequest,
+  ExecutionAuthorizationCompleteResponse,
+  ExecutionAuthorizationIssueRequest,
+  ExecutionAuthorizationIssueResponse,
+  ExecutionAuthorizationRedeemRequest,
+  ExecutionAuthorizationRedeemResponse,
   ExecutionStatusResponse,
   IdempotentResult,
   SdkLogEvent,
@@ -77,7 +89,7 @@ export function validateIdempotencyKey(value: string): string {
   return value;
 }
 
-export class BastionClient {
+class Transport {
   readonly #baseUrl: URL;
   readonly #credential: string;
   readonly #fetch: typeof fetch;
@@ -117,137 +129,7 @@ export class BastionClient {
     );
   }
 
-  async whoami(
-    options: Readonly<{ signal?: AbortSignal | undefined }> = {},
-  ): Promise<AgentIdentityResponse> {
-    return this.#request({
-      method: 'GET',
-      path: '/v1/agent/whoami',
-      responseSchema: agentIdentityResponseSchema,
-      signal: options.signal,
-    });
-  }
-
-  async authorize(
-    input: AuthorizationRequest,
-    options: Readonly<{
-      idempotencyKey?: string | undefined;
-      signal?: AbortSignal | undefined;
-    }> = {},
-  ): Promise<IdempotentResult<AuthorizationResponse>> {
-    const parsed = authorizationRequestSchema.safeParse(input);
-    if (!parsed.success) throw new ValidationError('Invalid authorization request');
-    const key = validateIdempotencyKey(options.idempotencyKey ?? generateIdempotencyKey());
-    const response = await this.#request({
-      body: encodeCanonicalJson(parsed.data),
-      idempotencyKey: key,
-      method: 'POST',
-      path: '/v1/authorize',
-      responseSchema: authorizationResponseSchema,
-      responseSchemaVersion: 2,
-      signal: options.signal,
-    });
-    return { idempotencyKey: key, response };
-  }
-
-  async getApprovalStatus(
-    approvalRequestId: string,
-    options: Readonly<{ signal?: AbortSignal | undefined }> = {},
-  ): Promise<ApprovalStatusResponse> {
-    return this.#request({
-      method: 'GET',
-      path: `/v1/approval-requests/${encodeUuid(approvalRequestId)}`,
-      responseSchema: approvalStatusResponseSchema,
-      responseSchemaVersion: 1,
-      signal: options.signal,
-    });
-  }
-
-  async waitForApproval(
-    approvalRequestId: string,
-    options: WaitForApprovalOptions,
-  ): Promise<ApprovalStatusResponse> {
-    const maxWaitMs = boundedInteger(options.maxWaitMs, 1, 86_400_000, 'maxWaitMs');
-    const interval = boundedInteger(options.pollIntervalMs ?? 500, 100, 60_000, 'pollIntervalMs');
-    const maximumInterval = boundedInteger(
-      options.maxPollIntervalMs ?? 5_000,
-      interval,
-      60_000,
-      'maxPollIntervalMs',
-    );
-    const started = performance.now();
-    let attempt = 0;
-    for (;;) {
-      const response = await this.getApprovalStatus(approvalRequestId, { signal: options.signal });
-      if (response.status !== 'pending') return response;
-      const remaining = maxWaitMs - (performance.now() - started);
-      if (remaining <= 0) throw new TimeoutError('Approval wait timed out');
-      attempt += 1;
-      const bounded = Math.min(interval * 2 ** (attempt - 1), maximumInterval);
-      const wait = Math.floor(bounded / 2 + Math.random() * (bounded / 2));
-      await delay(Math.min(wait, remaining), options.signal);
-    }
-  }
-
-  async startExecution(
-    input: ExecutionStartRequest,
-    options: Readonly<{
-      idempotencyKey?: string | undefined;
-      signal?: AbortSignal | undefined;
-    }> = {},
-  ): Promise<IdempotentResult<ExecutionStartResponse>> {
-    const parsed = executionStartRequestSchema.safeParse(input);
-    if (!parsed.success) throw new ValidationError('Invalid execution start request');
-    const key = validateIdempotencyKey(options.idempotencyKey ?? generateIdempotencyKey());
-    const response = await this.#request({
-      body: encodeCanonicalJson(parsed.data),
-      idempotencyKey: key,
-      method: 'POST',
-      path: '/v1/executions',
-      responseSchema: executionStartResponseSchema,
-      responseSchemaVersion: 1,
-      signal: options.signal,
-    });
-    return { idempotencyKey: key, response };
-  }
-
-  async reportExecutionResult(
-    executionId: string,
-    input: ExecutionResultRequest,
-    options: Readonly<{
-      idempotencyKey?: string | undefined;
-      signal?: AbortSignal | undefined;
-    }> = {},
-  ): Promise<IdempotentResult<ExecutionResultResponse>> {
-    const parsed = executionResultRequestSchema.safeParse(input);
-    if (!parsed.success) throw new ValidationError('Invalid execution result request');
-    const key = validateIdempotencyKey(options.idempotencyKey ?? generateIdempotencyKey());
-    const response = await this.#request({
-      body: encodeCanonicalJson(parsed.data),
-      idempotencyKey: key,
-      method: 'POST',
-      path: `/v1/executions/${encodeUuid(executionId)}/result`,
-      responseSchema: executionResultResponseSchema,
-      responseSchemaVersion: 1,
-      signal: options.signal,
-    });
-    return { idempotencyKey: key, response };
-  }
-
-  async getExecutionStatus(
-    executionId: string,
-    options: Readonly<{ signal?: AbortSignal | undefined }> = {},
-  ): Promise<ExecutionStatusResponse> {
-    return this.#request({
-      method: 'GET',
-      path: `/v1/executions/${encodeUuid(executionId)}`,
-      responseSchema: executionStatusResponseSchema,
-      responseSchemaVersion: 1,
-      signal: options.signal,
-    });
-  }
-
-  async #request<T>(options: RequestOptions<T>): Promise<T> {
+  async request<T>(options: RequestOptions<T>): Promise<T> {
     const started = performance.now();
     let lastCause: unknown;
     for (let attempt = 1; attempt <= this.#maxAttempts; attempt += 1) {
@@ -317,7 +199,11 @@ export class BastionClient {
           status: response.status,
         });
       }
-      this.#log({ attempt, category: 'request_complete', status: response.status });
+      this.#log({
+        attempt,
+        category: 'request_complete',
+        status: response.status,
+      });
       return parsed.data;
     }
     throw new TransportError('Bastion transport failed', { cause: lastCause });
@@ -338,6 +224,231 @@ export class BastionClient {
     } catch {
       // Application logging must never affect request correctness.
     }
+  }
+}
+
+export type BastionExecutorClientOptions = BastionClientOptions;
+
+export class BastionClient {
+  readonly #transport: Transport;
+
+  constructor(options: BastionClientOptions) {
+    this.#transport = new Transport(options);
+  }
+
+  async whoami(
+    options: Readonly<{ signal?: AbortSignal | undefined }> = {},
+  ): Promise<AgentIdentityResponse> {
+    return this.#transport.request({
+      method: 'GET',
+      path: '/v1/agent/whoami',
+      responseSchema: agentIdentityResponseSchema,
+      signal: options.signal,
+    });
+  }
+
+  async authorize(
+    input: AuthorizationRequest,
+    options: Readonly<{
+      idempotencyKey?: string | undefined;
+      signal?: AbortSignal | undefined;
+    }> = {},
+  ): Promise<IdempotentResult<AuthorizationResponse>> {
+    const parsed = authorizationRequestSchema.safeParse(input);
+    if (!parsed.success) throw new ValidationError('Invalid authorization request');
+    const key = validateIdempotencyKey(options.idempotencyKey ?? generateIdempotencyKey());
+    const response = await this.#transport.request({
+      body: encodeCanonicalJson(parsed.data),
+      idempotencyKey: key,
+      method: 'POST',
+      path: '/v1/authorize',
+      responseSchema: authorizationResponseSchema,
+      responseSchemaVersion: 2,
+      signal: options.signal,
+    });
+    return { idempotencyKey: key, response };
+  }
+
+  async getApprovalStatus(
+    approvalRequestId: string,
+    options: Readonly<{ signal?: AbortSignal | undefined }> = {},
+  ): Promise<ApprovalStatusResponse> {
+    return this.#transport.request({
+      method: 'GET',
+      path: `/v1/approval-requests/${encodeUuid(approvalRequestId)}`,
+      responseSchema: approvalStatusResponseSchema,
+      responseSchemaVersion: 1,
+      signal: options.signal,
+    });
+  }
+
+  async waitForApproval(
+    approvalRequestId: string,
+    options: WaitForApprovalOptions,
+  ): Promise<ApprovalStatusResponse> {
+    const maxWaitMs = boundedInteger(options.maxWaitMs, 1, 86_400_000, 'maxWaitMs');
+    const interval = boundedInteger(options.pollIntervalMs ?? 500, 100, 60_000, 'pollIntervalMs');
+    const maximumInterval = boundedInteger(
+      options.maxPollIntervalMs ?? 5_000,
+      interval,
+      60_000,
+      'maxPollIntervalMs',
+    );
+    const started = performance.now();
+    let attempt = 0;
+    for (;;) {
+      const response = await this.getApprovalStatus(approvalRequestId, {
+        signal: options.signal,
+      });
+      if (response.status !== 'pending') return response;
+      const remaining = maxWaitMs - (performance.now() - started);
+      if (remaining <= 0) throw new TimeoutError('Approval wait timed out');
+      attempt += 1;
+      const bounded = Math.min(interval * 2 ** (attempt - 1), maximumInterval);
+      const wait = Math.floor(bounded / 2 + Math.random() * (bounded / 2));
+      await delay(Math.min(wait, remaining), options.signal);
+    }
+  }
+
+  async startExecution(
+    input: ExecutionStartRequest,
+    options: Readonly<{
+      idempotencyKey?: string | undefined;
+      signal?: AbortSignal | undefined;
+    }> = {},
+  ): Promise<IdempotentResult<ExecutionStartResponse>> {
+    const parsed = executionStartRequestSchema.safeParse(input);
+    if (!parsed.success) throw new ValidationError('Invalid execution start request');
+    const key = validateIdempotencyKey(options.idempotencyKey ?? generateIdempotencyKey());
+    const response = await this.#transport.request({
+      body: encodeCanonicalJson(parsed.data),
+      idempotencyKey: key,
+      method: 'POST',
+      path: '/v1/executions',
+      responseSchema: executionStartResponseSchema,
+      responseSchemaVersion: 1,
+      signal: options.signal,
+    });
+    return { idempotencyKey: key, response };
+  }
+
+  async reportExecutionResult(
+    executionId: string,
+    input: ExecutionResultRequest,
+    options: Readonly<{
+      idempotencyKey?: string | undefined;
+      signal?: AbortSignal | undefined;
+    }> = {},
+  ): Promise<IdempotentResult<ExecutionResultResponse>> {
+    const parsed = executionResultRequestSchema.safeParse(input);
+    if (!parsed.success) throw new ValidationError('Invalid execution result request');
+    const key = validateIdempotencyKey(options.idempotencyKey ?? generateIdempotencyKey());
+    const response = await this.#transport.request({
+      body: encodeCanonicalJson(parsed.data),
+      idempotencyKey: key,
+      method: 'POST',
+      path: `/v1/executions/${encodeUuid(executionId)}/result`,
+      responseSchema: executionResultResponseSchema,
+      responseSchemaVersion: 1,
+      signal: options.signal,
+    });
+    return { idempotencyKey: key, response };
+  }
+
+  async issueExecutionAuthorization(
+    input: ExecutionAuthorizationIssueRequest,
+    options: Readonly<{
+      idempotencyKey?: string | undefined;
+      signal?: AbortSignal | undefined;
+    }> = {},
+  ): Promise<IdempotentResult<ExecutionAuthorizationIssueResponse>> {
+    const parsed = executionAuthorizationIssueRequestSchema.safeParse(input);
+    if (!parsed.success) throw new ValidationError('Invalid execution authorization issue request');
+    const key = validateIdempotencyKey(options.idempotencyKey ?? generateIdempotencyKey());
+    const response = await this.#transport.request({
+      body: encodeCanonicalJson(parsed.data),
+      idempotencyKey: key,
+      method: 'POST',
+      path: '/v1/execution-authorizations',
+      responseSchema: executionAuthorizationIssueResponseSchema,
+      responseSchemaVersion: 1,
+      signal: options.signal,
+    });
+    return { idempotencyKey: key, response };
+  }
+
+  async getExecutionStatus(
+    executionId: string,
+    options: Readonly<{ signal?: AbortSignal | undefined }> = {},
+  ): Promise<ExecutionStatusResponse> {
+    return this.#transport.request({
+      method: 'GET',
+      path: `/v1/executions/${encodeUuid(executionId)}`,
+      responseSchema: executionStatusResponseSchema,
+      responseSchemaVersion: 1,
+      signal: options.signal,
+    });
+  }
+}
+
+/**
+ * Trusted server-side executor client. Deliberately standalone (not a
+ * subclass of BastionClient) so agent methods cannot leak onto it.
+ * Only redeem and complete are exposed; scope is enforced server-side
+ * by the executor-scoped credential.
+ */
+export class BastionExecutorClient {
+  readonly #transport: Transport;
+
+  constructor(options: BastionExecutorClientOptions) {
+    this.#transport = new Transport(options);
+  }
+
+  async redeemExecutionAuthorization(
+    input: ExecutionAuthorizationRedeemRequest,
+    options: Readonly<{
+      idempotencyKey?: string | undefined;
+      signal?: AbortSignal | undefined;
+    }> = {},
+  ): Promise<IdempotentResult<ExecutionAuthorizationRedeemResponse>> {
+    const parsed = executionAuthorizationRedeemRequestSchema.safeParse(input);
+    if (!parsed.success)
+      throw new ValidationError('Invalid execution authorization redeem request');
+    const key = validateIdempotencyKey(options.idempotencyKey ?? generateIdempotencyKey());
+    const response = await this.#transport.request({
+      body: encodeCanonicalJson(parsed.data),
+      idempotencyKey: key,
+      method: 'POST',
+      path: '/v1/execution-authorizations/redeem',
+      responseSchema: executionAuthorizationRedeemResponseSchema,
+      responseSchemaVersion: 1,
+      signal: options.signal,
+    });
+    return { idempotencyKey: key, response };
+  }
+
+  async completeExecutionAuthorization(
+    executionAuthorizationId: string,
+    input: ExecutionAuthorizationCompleteRequest,
+    options: Readonly<{
+      idempotencyKey?: string | undefined;
+      signal?: AbortSignal | undefined;
+    }> = {},
+  ): Promise<IdempotentResult<ExecutionAuthorizationCompleteResponse>> {
+    const parsed = executionAuthorizationCompleteRequestSchema.safeParse(input);
+    if (!parsed.success)
+      throw new ValidationError('Invalid execution authorization complete request');
+    const key = validateIdempotencyKey(options.idempotencyKey ?? generateIdempotencyKey());
+    const response = await this.#transport.request({
+      body: encodeCanonicalJson(parsed.data),
+      idempotencyKey: key,
+      method: 'POST',
+      path: `/v1/execution-authorizations/${encodeUuid(executionAuthorizationId)}/complete`,
+      responseSchema: executionAuthorizationCompleteResponseSchema,
+      responseSchemaVersion: 1,
+      signal: options.signal,
+    });
+    return { idempotencyKey: key, response };
   }
 }
 
