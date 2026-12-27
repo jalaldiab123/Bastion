@@ -27,11 +27,13 @@ import {
   APPROVAL_RESOLUTION_OUTCOMES,
   ENVIRONMENT_STATUSES,
   ENVIRONMENT_TYPES,
+  EXECUTION_AUTHORIZATION_STATUSES,
   EXECUTION_OUTCOMES,
   MEMBERSHIP_ROLES,
   MEMBERSHIP_STATUSES,
   ORGANIZATION_STATUSES,
   USER_STATUSES,
+  AGENT_CREDENTIAL_SCOPES,
   AGENT_STATUSES,
   POLICY_STATUSES,
   POLICY_VERSION_STATUSES,
@@ -72,6 +74,11 @@ export const approvalResolutionOutcomeEnum = pgEnum(
   APPROVAL_RESOLUTION_OUTCOMES,
 );
 export const executionOutcomeEnum = pgEnum('execution_outcome', EXECUTION_OUTCOMES);
+export const agentCredentialScopeEnum = pgEnum('agent_credential_scope', AGENT_CREDENTIAL_SCOPES);
+export const executionAuthorizationStatusEnum = pgEnum(
+  'execution_authorization_status',
+  EXECUTION_AUTHORIZATION_STATUSES,
+);
 export const incidentStatusEnum = pgEnum('incident_status', INCIDENT_STATUSES);
 export const incidentSeverityEnum = pgEnum('incident_severity', INCIDENT_SEVERITIES);
 export const incidentEventTypeEnum = pgEnum('incident_event_type', INCIDENT_EVENT_TYPES);
@@ -402,6 +409,7 @@ export const agentCredentials = pgTable(
     revokedByUserId: uuid('revoked_by_user_id').references(() => users.id, {
       onDelete: 'restrict',
     }),
+    credentialScope: agentCredentialScopeEnum('credential_scope').notNull().default('agent'),
     verifier: bytea('verifier').notNull(),
     verifierVersion: smallint('verifier_version').notNull(),
   },
@@ -426,6 +434,10 @@ export const agentCredentials = pgTable(
     ),
     check('agent_credentials_verifier_length_check', sql`octet_length(${table.verifier}) = 32`),
     check('agent_credentials_verifier_version_check', sql`${table.verifierVersion} = 1`),
+    check(
+      'agent_credentials_scope_check',
+      sql`${table.credentialScope}::text in ('agent', 'executor')`,
+    ),
     check(
       'agent_credentials_expiration_check',
       sql`${table.expiresAt} is null or ${table.expiresAt} > ${table.createdAt}`,
@@ -901,6 +913,160 @@ export const executionResults = pgTable(
   ],
 );
 
+export const executionAuthorizations = pgTable(
+  'execution_authorizations',
+  {
+    agentId: uuid('agent_id').notNull(),
+    approvalOutcome: approvalResolutionOutcomeEnum('approval_outcome'),
+    approvalRequestId: uuid('approval_request_id'),
+    approvalResolutionId: uuid('approval_resolution_id'),
+    authorizationDecisionId: uuid('authorization_decision_id').notNull(),
+    authorizationRequestId: uuid('authorization_request_id').notNull(),
+    completeIdempotencyKeyHash: bytea('complete_idempotency_key_hash'),
+    completeRequestHash: bytea('complete_request_hash'),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    decisionEffect: authorizationDecisionEffectEnum('decision_effect').notNull(),
+    environmentId: uuid('environment_id').notNull(),
+    executorCredentialId: uuid('executor_credential_id'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    externalReference: varchar('external_reference', { length: 128 }),
+    id: uuid('id').primaryKey(),
+    idempotencyKeyHash: bytea('idempotency_key_hash').notNull(),
+    issuedByCredentialId: uuid('issued_by_credential_id').notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    presentedDigest: bytea('presented_digest'),
+    redeemIdempotencyKeyHash: bytea('redeem_idempotency_key_hash'),
+    redeemedAt: timestamp('redeemed_at', { withTimezone: true }),
+    referenceHash: bytea('reference_hash').notNull(),
+    requestDigest: bytea('request_digest').notNull(),
+    resultCode: varchar('result_code', { length: 64 }),
+    resultMetadata: jsonb('result_metadata').$type<ExecutionResultMetadata>(),
+    resultOutcome: executionOutcomeEnum('result_outcome'),
+    schemaVersion: smallint('schema_version').notNull(),
+    status: executionAuthorizationStatusEnum('status').notNull().default('issued'),
+  },
+  (table) => [
+    unique('execution_authorizations_reference_unique').on(table.referenceHash),
+    unique('execution_authorizations_decision_unique').on(table.authorizationDecisionId),
+    unique('execution_authorizations_org_scope_id_unique').on(
+      table.organizationId,
+      table.environmentId,
+      table.agentId,
+      table.authorizationRequestId,
+      table.authorizationDecisionId,
+      table.decisionEffect,
+      table.id,
+    ),
+    unique('execution_authorizations_org_agent_idempotency_unique').on(
+      table.organizationId,
+      table.agentId,
+      table.idempotencyKeyHash,
+    ),
+    foreignKey({
+      columns: [
+        table.organizationId,
+        table.environmentId,
+        table.agentId,
+        table.authorizationRequestId,
+        table.authorizationDecisionId,
+        table.decisionEffect,
+      ],
+      foreignColumns: [
+        authorizationDecisions.organizationId,
+        authorizationDecisions.environmentId,
+        authorizationDecisions.agentId,
+        authorizationDecisions.requestId,
+        authorizationDecisions.id,
+        authorizationDecisions.effect,
+      ],
+      name: 'execution_authorizations_decision_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [table.organizationId, table.agentId, table.issuedByCredentialId],
+      foreignColumns: [
+        agentCredentials.organizationId,
+        agentCredentials.agentId,
+        agentCredentials.id,
+      ],
+      name: 'execution_authorizations_issued_by_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [table.organizationId, table.agentId, table.executorCredentialId],
+      foreignColumns: [
+        agentCredentials.organizationId,
+        agentCredentials.agentId,
+        agentCredentials.id,
+      ],
+      name: 'execution_authorizations_executor_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [
+        table.organizationId,
+        table.environmentId,
+        table.agentId,
+        table.authorizationRequestId,
+        table.authorizationDecisionId,
+        table.approvalRequestId,
+      ],
+      foreignColumns: [
+        approvalRequests.organizationId,
+        approvalRequests.environmentId,
+        approvalRequests.agentId,
+        approvalRequests.authorizationRequestId,
+        approvalRequests.authorizationDecisionId,
+        approvalRequests.id,
+      ],
+      name: 'execution_authorizations_approval_request_tenant_fk',
+    }).onDelete('restrict'),
+    foreignKey({
+      columns: [
+        table.organizationId,
+        table.approvalRequestId,
+        table.approvalResolutionId,
+        table.approvalOutcome,
+      ],
+      foreignColumns: [
+        approvalResolutions.organizationId,
+        approvalResolutions.approvalRequestId,
+        approvalResolutions.id,
+        approvalResolutions.outcome,
+      ],
+      name: 'execution_authorizations_approval_resolution_tenant_fk',
+    }).onDelete('restrict'),
+    index('execution_authorizations_org_created_idx').on(
+      table.organizationId,
+      table.createdAt,
+      table.id,
+    ),
+    index('execution_authorizations_org_expiry_idx').on(table.organizationId, table.expiresAt),
+    check('execution_authorizations_schema_version_check', sql`${table.schemaVersion} = 1`),
+    check(
+      'execution_authorizations_hash_lengths_check',
+      sql`octet_length(${table.referenceHash}) = 32 and octet_length(${table.requestDigest}) = 32 and octet_length(${table.idempotencyKeyHash}) = 32 and (${table.presentedDigest} is null or octet_length(${table.presentedDigest}) = 32) and (${table.redeemIdempotencyKeyHash} is null or octet_length(${table.redeemIdempotencyKeyHash}) = 32) and (${table.completeIdempotencyKeyHash} is null or octet_length(${table.completeIdempotencyKeyHash}) = 32) and (${table.completeRequestHash} is null or octet_length(${table.completeRequestHash}) = 32)`,
+    ),
+    check('execution_authorizations_expiry_check', sql`${table.expiresAt} > ${table.createdAt}`),
+    check(
+      'execution_authorizations_effect_approval_check',
+      sql`(${table.decisionEffect} = 'allow' and ${table.approvalRequestId} is null and ${table.approvalResolutionId} is null and ${table.approvalOutcome} is null) or (${table.decisionEffect} = 'approval_required' and ${table.approvalRequestId} is not null and ${table.approvalResolutionId} is not null and ${table.approvalOutcome} = 'approved')`,
+    ),
+    check(
+      'execution_authorizations_lifecycle_check',
+      sql`(${table.status}::text = 'issued' and ${table.redeemedAt} is null and ${table.completedAt} is null and ${table.executorCredentialId} is null and ${table.resultOutcome} is null and ${table.presentedDigest} is null) or (${table.status}::text = 'redeemed' and ${table.redeemedAt} is not null and ${table.completedAt} is null and ${table.executorCredentialId} is not null and ${table.resultOutcome} is null and ${table.presentedDigest} is not null and ${table.redeemIdempotencyKeyHash} is not null) or (${table.status}::text in ('succeeded', 'failed') and ${table.redeemedAt} is not null and ${table.completedAt} is not null and ${table.executorCredentialId} is not null and ${table.resultOutcome}::text = ${table.status}::text and ${table.presentedDigest} is not null and ${table.completeIdempotencyKeyHash} is not null and ${table.completeRequestHash} is not null) or (${table.status}::text = 'expired' and ${table.redeemedAt} is null and ${table.completedAt} is null and ${table.executorCredentialId} is null and ${table.resultOutcome} is null) or (${table.status}::text = 'rejected' and ${table.redeemedAt} is null and ${table.completedAt} is null and ${table.resultOutcome} is null and ${table.presentedDigest} is not null)`,
+    ),
+    check(
+      'execution_authorizations_result_code_check',
+      sql`${table.resultCode} is null or ${table.resultCode} ~ '^[A-Z][A-Z0-9_]{2,63}$'`,
+    ),
+    check(
+      'execution_authorizations_external_reference_check',
+      sql`${table.externalReference} is null or (char_length(${table.externalReference}) between 1 and 128 and ${table.externalReference} = btrim(${table.externalReference}) and ${table.externalReference} !~ '[[:cntrl:]]')`,
+    ),
+  ],
+);
+
 function executionRateLimitTable(name: string, credentialForeignKeyName: string) {
   return pgTable(
     name,
@@ -938,6 +1104,11 @@ export const agentExecutionWriteRateLimits = executionRateLimitTable(
 export const agentExecutionStatusRateLimits = executionRateLimitTable(
   'agent_execution_status_rate_limits',
   'agent_execution_status_rate_limits_credential_tenant_fk',
+);
+
+export const agentExecutionRedeemRateLimits = executionRateLimitTable(
+  'agent_execution_redeem_rate_limits',
+  'agent_execution_redeem_rate_limits_credential_tenant_fk',
 );
 
 export const agentApprovalStatusRateLimits = pgTable(
