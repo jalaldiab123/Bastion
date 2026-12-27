@@ -57,6 +57,11 @@ export const TRUSTED_ORDERS: Readonly<Record<string, TrustedOrderRecord>> = Obje
 });
 
 export function getTrustedOrder(orderId: string): TrustedOrderRecord {
+  // hasOwn, not a plain index: inherited members such as "constructor" or
+  // "toString" must fail closed as unknown orders, never resolve.
+  if (!Object.hasOwn(TRUSTED_ORDERS, orderId)) {
+    throw new TrustedRecordError(`Unknown orderId "${orderId}" in trusted records; failing closed`);
+  }
   const found = TRUSTED_ORDERS[orderId];
   if (found === undefined) {
     throw new TrustedRecordError(`Unknown orderId "${orderId}" in trusted records; failing closed`);
