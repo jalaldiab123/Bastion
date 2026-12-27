@@ -4,7 +4,10 @@ import {
   authorizeAgentAction,
   createDatabase,
   getAgentExecutionStatus,
+  completeExecutionAuthorization,
   getAgentApprovalStatus,
+  issueExecutionAuthorization,
+  redeemExecutionAuthorization,
   reportAgentExecutionResult,
   startAgentExecution,
 } from '@bastion/db';
@@ -71,8 +74,35 @@ async function main(): Promise<void> {
         maximumRequests: config.executionStatusRateLimitRequests,
         windowSeconds: config.executionStatusRateLimitWindowSeconds,
       }),
+    completeExecutionAuthorization: ({
+      body,
+      executionAuthorizationId,
+      idempotencyKey,
+      rawToken,
+    }) =>
+      completeExecutionAuthorization(
+        database,
+        rawToken,
+        idempotencyKey,
+        executionAuthorizationId,
+        body,
+        {
+          maximumRequests: config.executionWriteRateLimitRequests,
+          windowSeconds: config.executionWriteRateLimitWindowSeconds,
+        },
+      ),
+    issueExecutionAuthorization: ({ body, idempotencyKey, rawToken }) =>
+      issueExecutionAuthorization(database, rawToken, idempotencyKey, body, {
+        maximumRequests: config.executionWriteRateLimitRequests,
+        windowSeconds: config.executionWriteRateLimitWindowSeconds,
+      }),
     logger,
     lifecycle,
+    redeemExecutionAuthorization: ({ body, idempotencyKey, rawToken }) =>
+      redeemExecutionAuthorization(database, rawToken, idempotencyKey, body, {
+        maximumRequests: config.executionWriteRateLimitRequests,
+        windowSeconds: config.executionWriteRateLimitWindowSeconds,
+      }),
     reportExecutionResult: ({ body, executionId, idempotencyKey, rawToken }) =>
       reportAgentExecutionResult(database, rawToken, executionId, idempotencyKey, body, {
         maximumRequests: config.executionWriteRateLimitRequests,
