@@ -68,7 +68,7 @@ if (typeof reference !== 'string' || typeof executionAuthorizationId !== 'string
 // Trusted executor: presents the exact authorized params. Server re-verifies digest.
 const redeemed = await call('/v1/execution-authorizations/redeem', executorCredential, {
   action: 'issue_refund',
-  attributes: { amount_cents: amountCents, currency: 'USD' },
+  attributes: { amount_cents: amountCents, currency: 'USD', order_eligible: true },
   reference,
   resourceType: 'support_refund',
   schemaVersion: 1,
@@ -80,6 +80,7 @@ if (redeemed['status'] !== 'redeemed') throw new Error('Redeem did not return re
 const simulatedLedgerEntry = {
   amount_cents: amountCents,
   currency: 'USD',
+  order_eligible: true,
   simulated: true as const,
 };
 const completed = await call(
