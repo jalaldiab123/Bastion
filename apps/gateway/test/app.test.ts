@@ -479,6 +479,7 @@ describe('gateway server', () => {
         agentId: '20000000-0000-4000-8000-000000000001',
         agentStatus: 'active',
         credentialId: issued.credentialId,
+        credentialScope: 'agent',
         credentialPublicPrefix: issued.publicPrefix,
         environmentId: '30000000-0000-4000-8000-000000000001',
         organizationId: '40000000-0000-4000-8000-000000000001',
