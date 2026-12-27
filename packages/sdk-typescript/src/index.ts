@@ -1,5 +1,10 @@
-export { BastionClient, generateIdempotencyKey, validateIdempotencyKey } from './client.js';
-export type { BastionClientOptions } from './client.js';
+export {
+  BastionClient,
+  BastionExecutorClient,
+  generateIdempotencyKey,
+  validateIdempotencyKey,
+} from './client.js';
+export type { BastionClientOptions, BastionExecutorClientOptions } from './client.js';
 export {
   AuthenticationError,
   BastionError,
@@ -20,6 +25,12 @@ export type {
   AuthorizationRequest,
   AuthorizationResponse,
   DecisionEffect,
+  ExecutionAuthorizationCompleteRequest,
+  ExecutionAuthorizationCompleteResponse,
+  ExecutionAuthorizationIssueRequest,
+  ExecutionAuthorizationIssueResponse,
+  ExecutionAuthorizationRedeemRequest,
+  ExecutionAuthorizationRedeemResponse,
   ExecutionResultRequest,
   ExecutionResultResponse,
   ExecutionStartRequest,
