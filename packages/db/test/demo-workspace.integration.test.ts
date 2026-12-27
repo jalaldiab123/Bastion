@@ -57,7 +57,7 @@ describe.sequential('development demo workspace seed', () => {
     };
     expect(await scopedCount(environments)).toBe(3);
     expect(await scopedCount(agents)).toBe(4);
-    expect(await scopedCount(policies)).toBe(3);
+    expect(await scopedCount(policies)).toBe(4);
 
     const [members] = await database.db
       .select({ value: count() })
