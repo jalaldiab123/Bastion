@@ -454,3 +454,130 @@ def test_malformed_success_payloads_fail_closed() -> None:
     ) as executor:
         with pytest.raises(ValidationError):
             executor.redeem_execution_authorization(redeem_request())
+
+
+def test_redeem_response_digest_must_be_64_lowercase_hex() -> None:
+    for bad_digest in ("x", "A" * 64, "a" * 63, "a" * 65, "g" * 64, ""):
+
+        def handler(_r: httpx.Request, digest: str = bad_digest) -> httpx.Response:
+            body = redeem_response()
+            body["canonicalRequestDigest"] = digest
+            return httpx.Response(200, json=body)
+
+        with BastionExecutorClient(
+            base_url=BASE_URL,
+            credential=EXECUTOR_CREDENTIAL,
+            transport=httpx.MockTransport(handler),
+        ) as executor:
+            with pytest.raises(ValidationError):
+                executor.redeem_execution_authorization(redeem_request())
+
+
+def test_presented_params_proto_and_fractional_attributes_rejected() -> None:
+    variants: list[dict[str, Any]] = []
+
+    body = redeem_response()
+    body["presentedParams"] = {**body["presentedParams"], "attributes": {"__proto__": 1}}
+    variants.append(body)
+    body = redeem_response()
+    body["presentedParams"] = {**body["presentedParams"], "attributes": {"constructor": 1}}
+    variants.append(body)
+    body = redeem_response()
+    body["presentedParams"] = {
+        **body["presentedParams"],
+        "attributes": {"amount_cents": 9999.5, "currency": "USD", "order_eligible": True},
+    }
+    variants.append(body)
+    body = redeem_response()
+    body["presentedParams"] = {
+        **body["presentedParams"],
+        "attributes": {"nested": {"amount_cents": 4242.25}},
+    }
+    variants.append(body)
+    body = redeem_response()
+    body["presentedParams"] = {
+        **body["presentedParams"],
+        "approvalContext": {"__proto__": "x"},
+    }
+    variants.append(body)
+    for payload in variants:
+
+        def handler(_r: httpx.Request, payload: Any = payload) -> httpx.Response:
+            return httpx.Response(200, json=payload)
+
+        with BastionExecutorClient(
+            base_url=BASE_URL,
+            credential=EXECUTOR_CREDENTIAL,
+            transport=httpx.MockTransport(handler),
+        ) as executor:
+            with pytest.raises(ValidationError):
+                executor.redeem_execution_authorization(redeem_request())
+
+
+def test_presented_params_fractional_approval_context_allowed_per_ts_scalar() -> None:
+    # TS jsonScalar allows finite fractional numbers in boundedScalarRecord
+    # (approvalContext), unlike isSafeJsonTree attributes which require integers.
+    def handler(_r: httpx.Request) -> httpx.Response:
+        body = redeem_response()
+        body["presentedParams"] = {
+            **body["presentedParams"],
+            "approvalContext": {"score": 1.5},
+        }
+        return httpx.Response(200, json=body)
+
+    with BastionExecutorClient(
+        base_url=BASE_URL,
+        credential=EXECUTOR_CREDENTIAL,
+        transport=httpx.MockTransport(handler),
+    ) as executor:
+        redeemed = executor.redeem_execution_authorization(redeem_request())
+    assert redeemed.response["presentedParams"]["approvalContext"] == {"score": 1.5}
+
+
+def test_fractional_redeem_attributes_rejected_with_zero_transport_calls() -> None:
+    calls = 0
+
+    def handler(_r: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=redeem_response())
+
+    with BastionExecutorClient(
+        base_url=BASE_URL,
+        credential=EXECUTOR_CREDENTIAL,
+        transport=httpx.MockTransport(handler),
+    ) as executor:
+        for amount in (4500.5, 7777.25):
+            bad = redeem_request()
+            bad["attributes"] = {
+                "amount_cents": amount,
+                "currency": "USD",
+                "order_eligible": True,
+            }
+            with pytest.raises(ValidationError):
+                executor.redeem_execution_authorization(bad)
+        proto = redeem_request()
+        proto["attributes"] = {"__proto__": {"polluted": True}}
+        with pytest.raises(ValidationError):
+            executor.redeem_execution_authorization(proto)
+    assert calls == 0
+
+
+async def test_async_fractional_redeem_attributes_zero_transport_calls() -> None:
+    calls = 0
+
+    def handler(_r: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=redeem_response())
+
+    async with AsyncBastionExecutorClient(
+        base_url=BASE_URL,
+        credential=EXECUTOR_CREDENTIAL,
+        transport=httpx.MockTransport(handler),
+    ) as executor:
+        bad = redeem_request()
+        bad["attributes"] = {"amount_cents": 4500.5, "currency": "USD", "order_eligible": True}
+        with pytest.raises(ValidationError):
+            await executor.redeem_execution_authorization(bad)
+    assert calls == 0
