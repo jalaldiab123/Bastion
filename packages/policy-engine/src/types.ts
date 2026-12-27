@@ -1,7 +1,18 @@
 export type PolicyEffect = 'allow' | 'approval_required' | 'deny';
 export type PolicyScalar = boolean | number | string | null;
 export type PolicyOperator =
-  'eq' | 'exists' | 'gt' | 'gte' | 'in' | 'lt' | 'lte' | 'neq' | 'not_exists' | 'not_in';
+  | 'eq'
+  | 'exists'
+  | 'gt'
+  | 'gte'
+  | 'in'
+  | 'integer'
+  | 'lt'
+  | 'lte'
+  | 'neq'
+  | 'not_exists'
+  | 'not_integer'
+  | 'not_in';
 
 export type PolicyCondition = Readonly<{
   operator: PolicyOperator;
