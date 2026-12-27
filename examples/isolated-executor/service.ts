@@ -21,10 +21,12 @@
  * shared synthetic trusted-records fixture (../sdk/typescript/trusted-records).
  * No web framework, no new dependencies.
  *
- * Before redeeming, when attributes carry both order_id and customer_id,
- * the presented params are rechecked against the trusted records (see
- * recheckTrustedRefundAttributes). Legacy attributes without those keys
- * are forwarded unchanged for Phase D backward compat.
+ * Before redeeming, presented params are rechecked against the trusted
+ * records (see recheckTrustedRefundAttributes): for `issue_refund` both
+ * order_id and customer_id are REQUIRED (absent either fails closed
+ * before any gateway call, so the recheck cannot be skipped by omitting
+ * ids). Legacy forwarding without trusted ids is preserved ONLY for
+ * non-refund actions (Phase D backward compat).
  */
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -173,12 +175,19 @@ export type ExecutorClientLike = Readonly<{
 }>;
 
 /**
- * Pure trusted-record recheck for refund redeem attributes.
+ * Pure trusted-record recheck for redeem attributes.
  *
- * Applies ONLY when both `order_id` and `customer_id` are present in
- * attributes. Legacy Phase D attributes carrying neither (for example
- * `{amount_cents, currency, order_eligible}`) return without rechecking,
- * preserving backward compat; gateway digest/policy still decide.
+ * For `action === 'issue_refund'` (the refund tool bound to the trusted
+ * records) BOTH `order_id` and `customer_id` are required: absent either
+ * throws, so the Task 3 recheck-before-execution cannot be bypassed by
+ * omitting ids from a refund redeem.
+ *
+ * Legacy Phase D forwarding is preserved ONLY for non-refund actions
+ * carrying neither id (for example `{amount_cents, currency,
+ * order_eligible}` with another action): those return without
+ * rechecking and gateway digest/policy still decide. A non-refund
+ * action carrying exactly one id is partial trusted binding and also
+ * throws. When both ids are present (any action) the full recheck runs.
  *
  * When both ids are present it fails closed (throws) on: non-string or
  * empty ids, unknown order, customer does not own the order, non-USD
@@ -192,8 +201,19 @@ export type ExecutorClientLike = Readonly<{
  */
 export function recheckTrustedRefundAttributes(
   attributes: Readonly<Record<string, unknown>>,
+  action?: string | undefined,
 ): void {
-  if (!('order_id' in attributes) || !('customer_id' in attributes)) return;
+  const hasOrderId = 'order_id' in attributes;
+  const hasCustomerId = 'customer_id' in attributes;
+  if (action === 'issue_refund') {
+    if (!hasOrderId || !hasCustomerId) {
+      throw new ValidationError('Trusted refund recheck failed');
+    }
+  } else if (!hasOrderId && !hasCustomerId) {
+    return;
+  } else if (!hasOrderId || !hasCustomerId) {
+    throw new ValidationError('Trusted refund recheck failed');
+  }
   const orderId = attributes['order_id'];
   const customerId = attributes['customer_id'];
   if (!isNonEmptyStringValue(orderId) || !isNonEmptyStringValue(customerId)) {
@@ -392,7 +412,7 @@ export function createExecutorServer(options: {
       return;
     }
     try {
-      recheckTrustedRefundAttributes(attributes);
+      recheckTrustedRefundAttributes(attributes, action);
     } catch {
       sendJson(res, 400, { error: 'ValidationError' });
       return;
