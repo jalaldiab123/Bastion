@@ -59,6 +59,9 @@ describe.sequential('Phase C execution authorization enforcement', () => {
   const otherMembershipId = randomUUID();
   const otherExecutorCred = issueAgentCredentialToken();
 
+  const secondAgentId = randomUUID();
+  const secondExecutorCred = issueAgentCredentialToken();
+
   const refundAttributes = { amount_cents: 5_000, currency: 'USD' } as const;
 
   async function createDecision(
@@ -340,6 +343,35 @@ describe.sequential('Phase C execution authorization enforcement', () => {
         verifierVersion: 1,
       },
     ]);
+    await database.db.insert(agents).values({
+      createdAt: now,
+      createdByUserId: userId,
+      description: null,
+      disabledAt: null,
+      displayName: 'Phase C second agent',
+      environmentId,
+      id: secondAgentId,
+      key: 'phasec-second-agent',
+      organizationId,
+      status: 'active',
+      updatedAt: now,
+    });
+    await database.db.insert(agentCredentials).values({
+      agentId: secondAgentId,
+      createdAt: now,
+      createdByUserId: userId,
+      credentialScope: 'executor',
+      expiresAt: null,
+      id: secondExecutorCred.credentialId,
+      label: 'second executor',
+      lastUsedAt: null,
+      organizationId,
+      publicPrefix: secondExecutorCred.publicPrefix,
+      revokedAt: null,
+      revokedByUserId: null,
+      verifier: secondExecutorCred.verifier,
+      verifierVersion: 1,
+    });
     await database.db.insert(userSessions).values({
       activeOrganizationId: organizationId,
       authenticatedAt: now,
@@ -704,5 +736,25 @@ describe.sequential('Phase C execution authorization enforcement', () => {
       rateLimit,
     );
     expect(otherComplete.status).toBe('not_found');
+  });
+  it('wrong agent within same tenant executor gets not_found on redeem', async () => {
+    const decision = await createDecision('allow');
+    const issued = await issueExecutionAuthorization(
+      database,
+      agentCred.rawToken,
+      'phasec-issue-wrongagent-1',
+      body({ authorizationDecisionId: decision.decisionId, schemaVersion: 1 }),
+      rateLimit,
+    );
+    expect(issued.status).toBe('issued');
+    if (issued.status !== 'issued') return;
+    const result = await redeemExecutionAuthorization(
+      database,
+      secondExecutorCred.rawToken,
+      'phasec-redeem-wrongagent-1',
+      redeemBody(issued.response.reference, 5_000),
+      rateLimit,
+    );
+    expect(result.status).toBe('not_found');
   });
 });
