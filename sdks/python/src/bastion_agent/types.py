@@ -108,6 +108,68 @@ class ExecutionStatusResponse(TypedDict):
     reportedAt: str | None
 
 
+class ExecutionAuthorizationIssueRequest(TypedDict):
+    schemaVersion: Literal[1]
+    authorizationDecisionId: str
+    externalReference: NotRequired[str]
+
+
+class ExecutionAuthorizationIssueResponse(TypedDict):
+    schemaVersion: Literal[1]
+    authorizationDecisionId: str
+    authorizationRequestId: str
+    expiresAt: str
+    executionAuthorizationId: str
+    externalReference: str | None
+    reference: str
+    status: Literal["issued"]
+
+
+class ExecutionAuthorizationRedeemRequest(TypedDict):
+    schemaVersion: Literal[1]
+    action: str
+    attributes: JsonObject
+    reference: str
+    tool: str
+    approvalContext: NotRequired[dict[str, JsonScalar]]
+    resourceType: NotRequired[str]
+
+
+class PresentedParams(TypedDict):
+    action: str
+    approvalContext: dict[str, JsonScalar] | None
+    attributes: JsonObject
+    resourceType: str | None
+    tool: str
+
+
+class ExecutionAuthorizationRedeemResponse(TypedDict):
+    schemaVersion: Literal[1]
+    authorizationDecisionId: str
+    authorizationRequestId: str
+    canonicalRequestDigest: str
+    executionAuthorizationId: str
+    externalReference: str | None
+    presentedParams: PresentedParams
+    status: Literal["redeemed"]
+
+
+class ExecutionAuthorizationCompleteRequest(TypedDict):
+    schemaVersion: Literal[1]
+    outcome: Literal["succeeded", "failed"]
+    resultCode: NotRequired[str]
+    resultMetadata: NotRequired[dict[str, JsonScalar]]
+
+
+class ExecutionAuthorizationCompleteResponse(TypedDict):
+    schemaVersion: Literal[1]
+    completedAt: str
+    executionAuthorizationId: str
+    idempotentReplay: bool
+    resultCode: str | None
+    status: Literal["succeeded", "failed"]
+
+
 class AgentIdentity(TypedDict):
     organizationId: str
     environmentId: str
