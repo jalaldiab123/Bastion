@@ -296,7 +296,13 @@ describe('HTTP surface', () => {
     const { baseUrl, ledger } = await startService(stub);
     const result = await postJson(baseUrl, '/redeem', {
       action: 'issue_refund',
-      attributes: { amount_cents: 4500, currency: 'USD', order_eligible: true },
+      attributes: {
+        amount_cents: 4500,
+        currency: 'USD',
+        customer_id: 'cust-alice',
+        order_eligible: true,
+        order_id: 'order-1001',
+      },
       reference: REFERENCE,
       resourceType: 'support_refund',
       tool: 'support_refund',
@@ -305,7 +311,13 @@ describe('HTTP surface', () => {
     expect(stub.redeemCalls).toEqual([
       {
         action: 'issue_refund',
-        attributes: { amount_cents: 4500, currency: 'USD', order_eligible: true },
+        attributes: {
+          amount_cents: 4500,
+          currency: 'USD',
+          customer_id: 'cust-alice',
+          order_eligible: true,
+          order_id: 'order-1001',
+        },
         reference: REFERENCE,
         resourceType: 'support_refund',
         schemaVersion: 1,
@@ -403,7 +415,13 @@ describe('gateway error mapping (safe bodies, no echo)', () => {
       const { baseUrl } = await startService(stub);
       const result = await postJson(baseUrl, '/redeem', {
         action: 'issue_refund',
-        attributes: { amount_cents: 4500 },
+        attributes: {
+          amount_cents: 4500,
+          currency: 'USD',
+          customer_id: 'cust-alice',
+          order_eligible: true,
+          order_id: 'order-1001',
+        },
         reference: REFERENCE,
         tool: 'support_refund',
       });
@@ -540,10 +558,19 @@ describe('trusted-record recheck (before gateway, ADR2)', () => {
     });
   });
 
-  it('pure helper: legacy attributes without ids skip recheck, trusted mismatch throws', () => {
+  it('pure helper: non-refund legacy without ids skips recheck, issue_refund without ids throws', () => {
     expect(() =>
-      recheckTrustedRefundAttributes({ amount_cents: 4500, currency: 'USD', order_eligible: true }),
+      recheckTrustedRefundAttributes(
+        { amount_cents: 4500, currency: 'USD', order_eligible: true },
+        'pay_invoice',
+      ),
     ).not.toThrow();
+    expect(() =>
+      recheckTrustedRefundAttributes(
+        { amount_cents: 4500, currency: 'USD', order_eligible: true },
+        'issue_refund',
+      ),
+    ).toThrow();
     expect(() =>
       recheckTrustedRefundAttributes({
         amount_cents: 4500,
@@ -564,7 +591,13 @@ describe('idempotency passthrough and ledger dedupe (ADR3)', () => {
     const { baseUrl } = await startService(stub);
     const redeemed = await postJson(baseUrl, '/redeem', {
       action: 'issue_refund',
-      attributes: { amount_cents: 4500, currency: 'USD', order_eligible: true },
+      attributes: {
+        amount_cents: 4500,
+        currency: 'USD',
+        customer_id: 'cust-alice',
+        order_eligible: true,
+        order_id: 'order-1001',
+      },
       idempotencyKey: KEY,
       reference: REFERENCE,
       tool: 'support_refund',
@@ -611,7 +644,13 @@ describe('idempotency passthrough and ledger dedupe (ADR3)', () => {
     const { baseUrl, ledger } = await startService(stub);
     const body = {
       action: 'issue_refund',
-      attributes: { amount_cents: 4500, currency: 'USD', order_eligible: true },
+      attributes: {
+        amount_cents: 4500,
+        currency: 'USD',
+        customer_id: 'cust-alice',
+        order_eligible: true,
+        order_id: 'order-1001',
+      },
       idempotencyKey: KEY,
       reference: REFERENCE,
       tool: 'support_refund',
@@ -633,7 +672,13 @@ describe('idempotency passthrough and ledger dedupe (ADR3)', () => {
       const port1 = (first.server.address() as AddressInfo).port;
       const body = {
         action: 'issue_refund',
-        attributes: { amount_cents: 4500, currency: 'USD', order_eligible: true },
+        attributes: {
+          amount_cents: 4500,
+          currency: 'USD',
+          customer_id: 'cust-alice',
+          order_eligible: true,
+          order_id: 'order-1001',
+        },
         idempotencyKey: KEY,
         reference: REFERENCE,
         tool: 'support_refund',
@@ -680,5 +725,46 @@ describe('idempotency passthrough and ledger dedupe (ADR3)', () => {
     });
     expect(ok.status).toBe(200);
     expect(second.ledger).toHaveLength(0);
+  });
+});
+
+describe('issue_refund requires trusted ids (gap 4: no recheck bypass)', () => {
+  it.each([
+    [
+      'missing order_id',
+      { amount_cents: 4500, currency: 'USD', customer_id: 'cust-alice', order_eligible: true },
+    ],
+    [
+      'missing customer_id',
+      { amount_cents: 4500, currency: 'USD', order_eligible: true, order_id: 'order-1001' },
+    ],
+    ['missing both ids', { amount_cents: 4500, currency: 'USD', order_eligible: true }],
+  ])('issue_refund %s -> 400 with zero gateway calls', async (_label, attributes) => {
+    const stub = new StubExecutorClient();
+    const { baseUrl } = await startService(stub);
+    const result = await postJson(baseUrl, '/redeem', {
+      action: 'issue_refund',
+      attributes,
+      reference: REFERENCE,
+      tool: 'support_refund',
+    });
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({ error: 'ValidationError' });
+    expect(result.text).not.toContain(REFERENCE);
+    expect(stub.redeemCalls).toHaveLength(0);
+  });
+
+  it('non-refund legacy attributes without ids still forward (Phase D compat)', async () => {
+    const stub = new StubExecutorClient();
+    const { baseUrl } = await startService(stub);
+    const result = await postJson(baseUrl, '/redeem', {
+      action: 'pay_invoice',
+      attributes: { amount_cents: 4500, currency: 'USD', order_eligible: true },
+      reference: REFERENCE,
+      tool: 'invoice_payment',
+    });
+    expect(result.status).toBe(200);
+    expect(stub.redeemCalls).toHaveLength(1);
+    expect(stub.redeemCalls[0]?.action).toBe('pay_invoice');
   });
 });
