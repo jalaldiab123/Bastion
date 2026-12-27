@@ -53,8 +53,7 @@ API key was present in the sandbox environment.
 - `examples/isolated-executor/service.ts` — separate `node:http` process,
   executor-scoped credential only (fail-closed, no agent fallback), routes
   `GET /health`, `POST /redeem`, `POST /complete` only, trusted-record
-  recheck before forwarding a redeem with both ids (legacy attrs without
-  both ids forward for Phase D compat; gateway digest still decides),
+  recheck before forwarding a redeem: for `issue_refund` BOTH trusted ids are required (absent either fails closed 400 with zero gateway calls, so omitting ids cannot skip the recheck); legacy forwarding without ids applies ONLY to non-refund actions for Phase D compat, labelled in code and README,
   optional `idempotencyKey` passthrough (validated, forwarded to SDK),
   enriched ledger entries (refundId, outcome, order/customer/currency/
   amount, references, timestamp), dedupe by executionAuthorizationId,
@@ -124,7 +123,7 @@ Toolchain note: sandbox Node v24.24.0 / pnpm 11.11.0; repo pins Node
 24.17.0 (CI). Postgres is local PG 16.16 (queried in reports), never Docker
 PG18.4 and never production.
 
-- Unit: LLM sandbox 44/44; isolated executor 36/36.
+- Unit: LLM sandbox 44/44; isolated executor 40/40.
 - Typecheck: examples (`@bastion/sdk` typecheck incl. examples tsconfig)
   clean; executor tsconfig clean. Lint (touched files) clean. Prettier
   `--check .` clean before push.
