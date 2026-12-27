@@ -11,9 +11,14 @@ from urllib.parse import urlparse
 import httpx
 
 from ._validation import (
+    EXECUTION_REFERENCE,
+    _identifier,
     canonical_json,
     strict_json_loads,
     validate_authorization_request,
+    validate_execution_authorization_complete_request,
+    validate_execution_authorization_issue_request,
+    validate_execution_authorization_redeem_request,
     validate_execution_result_request,
     validate_execution_start_request,
     validate_idempotency_key,
@@ -37,6 +42,12 @@ from .types import (
     ApprovalStatusResponse,
     AuthorizationRequest,
     AuthorizationResponse,
+    ExecutionAuthorizationCompleteRequest,
+    ExecutionAuthorizationCompleteResponse,
+    ExecutionAuthorizationIssueRequest,
+    ExecutionAuthorizationIssueResponse,
+    ExecutionAuthorizationRedeemRequest,
+    ExecutionAuthorizationRedeemResponse,
     ExecutionResultRequest,
     ExecutionResultResponse,
     ExecutionStartRequest,
@@ -163,6 +174,25 @@ class BastionClient:
         return self._request(
             "GET", f"/v1/executions/{validate_uuid(execution_id)}", validator=_execution_status
         )
+
+    def issue_execution_authorization(
+        self,
+        request: ExecutionAuthorizationIssueRequest,
+        *,
+        idempotency_key: str | None = None,
+    ) -> IdempotentResult[ExecutionAuthorizationIssueResponse]:
+        body = canonical_json(
+            validate_execution_authorization_issue_request(cast(dict[str, Any], request))
+        )
+        key = validate_idempotency_key(idempotency_key or generate_idempotency_key())
+        response = self._request(
+            "POST",
+            "/v1/execution-authorizations",
+            body=body,
+            idempotency_key=key,
+            validator=_execution_authorization_issue,
+        )
+        return IdempotentResult(response=response, idempotency_key=key)
 
     def _request(
         self,
@@ -330,6 +360,298 @@ class AsyncBastionClient:
         return await self._request(
             "GET", f"/v1/executions/{validate_uuid(execution_id)}", validator=_execution_status
         )
+
+    async def issue_execution_authorization(
+        self,
+        request: ExecutionAuthorizationIssueRequest,
+        *,
+        idempotency_key: str | None = None,
+    ) -> IdempotentResult[ExecutionAuthorizationIssueResponse]:
+        body = canonical_json(
+            validate_execution_authorization_issue_request(cast(dict[str, Any], request))
+        )
+        key = validate_idempotency_key(idempotency_key or generate_idempotency_key())
+        response = await self._request(
+            "POST",
+            "/v1/execution-authorizations",
+            body=body,
+            idempotency_key=key,
+            validator=_execution_authorization_issue,
+        )
+        return IdempotentResult(response=response, idempotency_key=key)
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: bytes | None = None,
+        idempotency_key: str | None = None,
+        validator: Callable[[Any], T],
+    ) -> T:
+        started = time.monotonic()
+        for attempt in range(1, self._max_attempts + 1):
+            remaining = self._total_timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                raise TimeoutError("Bastion request timed out")
+            response: httpx.Response | None = None
+            try:
+                request = self._client.build_request(
+                    method,
+                    path,
+                    content=body,
+                    headers=_headers(self._credential, body, idempotency_key),
+                    timeout=min(self._request_timeout, remaining),
+                )
+                response = await self._client.send(request, stream=True)
+            except httpx.TimeoutException as error:
+                if attempt == self._max_attempts:
+                    raise TimeoutError("Bastion request timed out") from error
+                await _async_sleep_with_deadline(
+                    _retry_delay(attempt, None), started, self._total_timeout
+                )
+                continue
+            except httpx.HTTPError as error:
+                if attempt == self._max_attempts:
+                    raise TransportError("Bastion transport failed") from error
+                await _async_sleep_with_deadline(
+                    _retry_delay(attempt, None), started, self._total_timeout
+                )
+                continue
+            if 300 <= response.status_code < 400:
+                await response.aclose()
+                raise UnexpectedResponseError(
+                    "Bastion redirects are not accepted", status=response.status_code
+                )
+            if response.status_code in RETRYABLE and attempt < self._max_attempts:
+                await response.aclose()
+                await _async_sleep_with_deadline(
+                    _retry_delay(attempt, response.headers.get("retry-after")),
+                    started,
+                    self._total_timeout,
+                )
+                continue
+            try:
+                payload = strict_json_loads(await _async_bounded_response(response.aiter_bytes()))
+            finally:
+                await response.aclose()
+            if response.is_error:
+                raise _http_error(response, payload)
+            return validator(payload)
+        raise TransportError("Bastion transport failed")
+
+
+class BastionExecutorClient:
+    """Trusted server-side executor client (redeem/complete only).
+
+    Deliberately separate from BastionClient: it exposes no authorize,
+    whoami, approval, execution-start, result-report, or issue methods.
+    Use only with an executor-scoped credential held server-side.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        credential: str,
+        max_attempts: int = 3,
+        request_timeout: float = 10.0,
+        total_timeout: float = 30.0,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._base_url = _base_url(base_url)
+        self._credential = _credential(credential)
+        self._max_attempts = _bounded(max_attempts, 1, 8, "max_attempts")
+        self._request_timeout = float(_bounded_number(request_timeout, 0.1, 120, "request_timeout"))
+        self._total_timeout = float(
+            _bounded_number(total_timeout, self._request_timeout, 300, "total_timeout")
+        )
+        self._client = httpx.Client(
+            base_url=self._base_url, follow_redirects=False, transport=transport
+        )
+
+    def __enter__(self) -> BastionExecutorClient:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __repr__(self) -> str:
+        return f"BastionExecutorClient(base_url={self._base_url!r}, credential=<redacted>)"
+
+    def redeem_execution_authorization(
+        self,
+        request: ExecutionAuthorizationRedeemRequest,
+        *,
+        idempotency_key: str | None = None,
+    ) -> IdempotentResult[ExecutionAuthorizationRedeemResponse]:
+        body = canonical_json(
+            validate_execution_authorization_redeem_request(cast(dict[str, Any], request))
+        )
+        key = validate_idempotency_key(idempotency_key or generate_idempotency_key())
+        response = self._request(
+            "POST",
+            "/v1/execution-authorizations/redeem",
+            body=body,
+            idempotency_key=key,
+            validator=_execution_authorization_redeem,
+        )
+        return IdempotentResult(response=response, idempotency_key=key)
+
+    def complete_execution_authorization(
+        self,
+        execution_authorization_id: str,
+        request: ExecutionAuthorizationCompleteRequest,
+        *,
+        idempotency_key: str | None = None,
+    ) -> IdempotentResult[ExecutionAuthorizationCompleteResponse]:
+        body = canonical_json(
+            validate_execution_authorization_complete_request(cast(dict[str, Any], request))
+        )
+        key = validate_idempotency_key(idempotency_key or generate_idempotency_key())
+        response = self._request(
+            "POST",
+            f"/v1/execution-authorizations/{validate_uuid(execution_authorization_id)}/complete",
+            body=body,
+            idempotency_key=key,
+            validator=_execution_authorization_complete,
+        )
+        return IdempotentResult(response=response, idempotency_key=key)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: bytes | None = None,
+        idempotency_key: str | None = None,
+        validator: Callable[[Any], T],
+    ) -> T:
+        started = time.monotonic()
+        for attempt in range(1, self._max_attempts + 1):
+            remaining = self._total_timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                raise TimeoutError("Bastion request timed out")
+            response: httpx.Response | None = None
+            try:
+                request = self._client.build_request(
+                    method,
+                    path,
+                    content=body,
+                    headers=_headers(self._credential, body, idempotency_key),
+                    timeout=min(self._request_timeout, remaining),
+                )
+                response = self._client.send(request, stream=True)
+            except httpx.TimeoutException as error:
+                if attempt == self._max_attempts:
+                    raise TimeoutError("Bastion request timed out") from error
+                _sleep_with_deadline(_retry_delay(attempt, None), started, self._total_timeout)
+                continue
+            except httpx.HTTPError as error:
+                if attempt == self._max_attempts:
+                    raise TransportError("Bastion transport failed") from error
+                _sleep_with_deadline(_retry_delay(attempt, None), started, self._total_timeout)
+                continue
+            if 300 <= response.status_code < 400:
+                response.close()
+                raise UnexpectedResponseError(
+                    "Bastion redirects are not accepted", status=response.status_code
+                )
+            if response.status_code in RETRYABLE and attempt < self._max_attempts:
+                response.close()
+                _sleep_with_deadline(
+                    _retry_delay(attempt, response.headers.get("retry-after")),
+                    started,
+                    self._total_timeout,
+                )
+                continue
+            try:
+                payload = strict_json_loads(_bounded_response(response.iter_bytes()))
+            finally:
+                response.close()
+            if response.is_error:
+                raise _http_error(response, payload)
+            return validator(payload)
+        raise TransportError("Bastion transport failed")
+
+
+class AsyncBastionExecutorClient:
+    """Trusted server-side executor client (redeem/complete only)."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        credential: str,
+        max_attempts: int = 3,
+        request_timeout: float = 10.0,
+        total_timeout: float = 30.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._base_url = _base_url(base_url)
+        self._credential = _credential(credential)
+        self._max_attempts = _bounded(max_attempts, 1, 8, "max_attempts")
+        self._request_timeout = float(_bounded_number(request_timeout, 0.1, 120, "request_timeout"))
+        self._total_timeout = float(
+            _bounded_number(total_timeout, self._request_timeout, 300, "total_timeout")
+        )
+        self._client = httpx.AsyncClient(
+            base_url=self._base_url, follow_redirects=False, transport=transport
+        )
+
+    def __repr__(self) -> str:
+        return f"AsyncBastionExecutorClient(base_url={self._base_url!r}, credential=<redacted>)"
+
+    async def __aenter__(self) -> AsyncBastionExecutorClient:
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def redeem_execution_authorization(
+        self,
+        request: ExecutionAuthorizationRedeemRequest,
+        *,
+        idempotency_key: str | None = None,
+    ) -> IdempotentResult[ExecutionAuthorizationRedeemResponse]:
+        body = canonical_json(
+            validate_execution_authorization_redeem_request(cast(dict[str, Any], request))
+        )
+        key = validate_idempotency_key(idempotency_key or generate_idempotency_key())
+        response = await self._request(
+            "POST",
+            "/v1/execution-authorizations/redeem",
+            body=body,
+            idempotency_key=key,
+            validator=_execution_authorization_redeem,
+        )
+        return IdempotentResult(response=response, idempotency_key=key)
+
+    async def complete_execution_authorization(
+        self,
+        execution_authorization_id: str,
+        request: ExecutionAuthorizationCompleteRequest,
+        *,
+        idempotency_key: str | None = None,
+    ) -> IdempotentResult[ExecutionAuthorizationCompleteResponse]:
+        body = canonical_json(
+            validate_execution_authorization_complete_request(cast(dict[str, Any], request))
+        )
+        key = validate_idempotency_key(idempotency_key or generate_idempotency_key())
+        response = await self._request(
+            "POST",
+            f"/v1/execution-authorizations/{validate_uuid(execution_authorization_id)}/complete",
+            body=body,
+            idempotency_key=key,
+            validator=_execution_authorization_complete,
+        )
+        return IdempotentResult(response=response, idempotency_key=key)
 
     async def _request(
         self,
@@ -729,6 +1051,111 @@ def _execution_status(value: Any) -> ExecutionStatusResponse:
     ):
         raise ValidationError("Bastion returned an invalid response")
     return cast(ExecutionStatusResponse, result)
+
+
+def _execution_authorization_issue(value: Any) -> ExecutionAuthorizationIssueResponse:
+    keys = {
+        "authorizationDecisionId",
+        "authorizationRequestId",
+        "expiresAt",
+        "executionAuthorizationId",
+        "externalReference",
+        "reference",
+        "schemaVersion",
+        "status",
+    }
+    result = validate_response(value, 1, keys, keys)
+    if (
+        result["status"] != "issued"
+        or not all(
+            _is_uuid(result[key])
+            for key in (
+                "authorizationDecisionId",
+                "authorizationRequestId",
+                "executionAuthorizationId",
+            )
+        )
+        or not _is_timestamp(result["expiresAt"])
+        or not _optional_string(result["externalReference"])
+        or not isinstance(result["reference"], str)
+        or EXECUTION_REFERENCE.fullmatch(result["reference"]) is None
+    ):
+        raise ValidationError("Bastion returned an invalid response")
+    return cast(ExecutionAuthorizationIssueResponse, result)
+
+
+def _execution_authorization_redeem(value: Any) -> ExecutionAuthorizationRedeemResponse:
+    keys = {
+        "authorizationDecisionId",
+        "authorizationRequestId",
+        "canonicalRequestDigest",
+        "executionAuthorizationId",
+        "externalReference",
+        "presentedParams",
+        "schemaVersion",
+        "status",
+    }
+    result = validate_response(value, 1, keys, keys)
+    if (
+        result["status"] != "redeemed"
+        or not all(
+            _is_uuid(result[key])
+            for key in (
+                "authorizationDecisionId",
+                "authorizationRequestId",
+                "executionAuthorizationId",
+            )
+        )
+        or not isinstance(result["canonicalRequestDigest"], str)
+        or not (1 <= len(result["canonicalRequestDigest"]) <= 256)
+        or not _optional_string(result["externalReference"])
+        or not _valid_presented_params(result["presentedParams"])
+    ):
+        raise ValidationError("Bastion returned an invalid response")
+    return cast(ExecutionAuthorizationRedeemResponse, result)
+
+
+def _valid_presented_params(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    if set(value) != {"action", "approvalContext", "attributes", "resourceType", "tool"}:
+        return False
+    if not _is_identifier(value["action"]) or not _is_identifier(value["tool"]):
+        return False
+    resource = value["resourceType"]
+    if resource is not None and not _is_identifier(resource):
+        return False
+    if not isinstance(value["attributes"], dict):
+        return False
+    context = value["approvalContext"]
+    return context is None or isinstance(context, dict)
+
+
+def _is_identifier(value: Any) -> bool:
+    return _identifier(value)
+
+
+def _execution_authorization_complete(
+    value: Any,
+) -> ExecutionAuthorizationCompleteResponse:
+    keys = {
+        "completedAt",
+        "executionAuthorizationId",
+        "idempotentReplay",
+        "resultCode",
+        "schemaVersion",
+        "status",
+    }
+    result = validate_response(value, 1, keys, keys)
+    if (
+        result["status"] not in {"succeeded", "failed"}
+        or not _is_uuid(result["executionAuthorizationId"])
+        or not _is_timestamp(result["completedAt"])
+        or not _optional_string(result["resultCode"])
+        or not isinstance(result["idempotentReplay"], bool)
+    ):
+        raise ValidationError("Bastion returned an invalid response")
+    return cast(ExecutionAuthorizationCompleteResponse, result)
 
 
 def _is_uuid(value: Any) -> bool:
