@@ -8,6 +8,7 @@ import type { GatewayConfig } from '@bastion/config';
 import {
   MAX_AUTHORIZATION_BODY_BYTES,
   MAX_EXECUTION_RESULT_BODY_BYTES,
+  MAX_EXECUTION_AUTHORIZATION_BODY_BYTES,
   MAX_EXECUTION_START_BODY_BYTES,
   type AgentAuthenticationResult,
 } from '@bastion/db';
@@ -25,6 +26,14 @@ import {
   type ReportExecutionResult,
   type StartExecution,
 } from './execution-http.js';
+import {
+  handleExecutionAuthorizationComplete,
+  handleExecutionAuthorizationIssue,
+  handleExecutionAuthorizationRedeem,
+  type CompleteExecutionAuthorization,
+  type IssueExecutionAuthorization,
+  type RedeemExecutionAuthorization,
+} from './execution-authorization-http.js';
 
 export const MAX_BODY_BYTES = 1_048_576;
 export const MAX_URL_CHARACTERS = 2_048;
@@ -38,8 +47,11 @@ export type BuildServerOptions = Readonly<{
   checkDatabase: () => Promise<void>;
   config: GatewayConfig;
   getApprovalStatus: GetApprovalStatus;
+  completeExecutionAuthorization?: CompleteExecutionAuthorization;
   getExecutionStatus?: GetExecutionStatus;
+  issueExecutionAuthorization?: IssueExecutionAuthorization;
   logger: Logger;
+  redeemExecutionAuthorization?: RedeemExecutionAuthorization;
   lifecycle?: ServiceLifecycle;
   reportExecutionResult?: ReportExecutionResult;
   startExecution?: StartExecution;
@@ -69,6 +81,9 @@ export function buildServer(options: BuildServerOptions) {
   const getExecutionStatus = options.getExecutionStatus ?? unavailable;
   const reportExecutionResult = options.reportExecutionResult ?? unavailable;
   const startExecution = options.startExecution ?? unavailable;
+  const issueExecutionAuthorization = options.issueExecutionAuthorization ?? unavailable;
+  const redeemExecutionAuthorization = options.redeemExecutionAuthorization ?? unavailable;
+  const completeExecutionAuthorization = options.completeExecutionAuthorization ?? unavailable;
   const lifecycle = options.lifecycle ?? createServiceLifecycle();
   const trustedProxy =
     options.config.trustedProxyCidrs.length === 0 ? false : [...options.config.trustedProxyCidrs];
@@ -255,6 +270,54 @@ export function buildServer(options: BuildServerOptions) {
     url: '/v1/executions/:executionId',
   });
 
+  server.post(
+    '/v1/execution-authorizations',
+    { bodyLimit: MAX_EXECUTION_AUTHORIZATION_BODY_BYTES },
+    async (request, reply) =>
+      handleExecutionAuthorizationIssue(request, reply, issueExecutionAuthorization),
+  );
+  server.route({
+    handler: async (request, reply) => {
+      reply.header('allow', 'POST');
+      reply.header('cache-control', 'no-store');
+      await reply.code(405).send(safeErrorBody(request.id, 'error'));
+    },
+    method: ['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'],
+    url: '/v1/execution-authorizations',
+  });
+
+  server.post(
+    '/v1/execution-authorizations/redeem',
+    { bodyLimit: MAX_EXECUTION_AUTHORIZATION_BODY_BYTES },
+    async (request, reply) =>
+      handleExecutionAuthorizationRedeem(request, reply, redeemExecutionAuthorization),
+  );
+  server.route({
+    handler: async (request, reply) => {
+      reply.header('allow', 'POST');
+      reply.header('cache-control', 'no-store');
+      await reply.code(405).send(safeErrorBody(request.id, 'error'));
+    },
+    method: ['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'],
+    url: '/v1/execution-authorizations/redeem',
+  });
+
+  server.post<{ Params: { executionAuthorizationId: string } }>(
+    '/v1/execution-authorizations/:executionAuthorizationId/complete',
+    { bodyLimit: MAX_EXECUTION_AUTHORIZATION_BODY_BYTES },
+    async (request, reply) =>
+      handleExecutionAuthorizationComplete(request, reply, completeExecutionAuthorization),
+  );
+  server.route({
+    handler: async (request, reply) => {
+      reply.header('allow', 'POST');
+      reply.header('cache-control', 'no-store');
+      await reply.code(405).send(safeErrorBody(request.id, 'error'));
+    },
+    method: ['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE'],
+    url: '/v1/execution-authorizations/:executionAuthorizationId/complete',
+  });
+
   server.setNotFoundHandler(async (request, reply) => {
     await reply.code(404).send(safeErrorBody(request.id, 'not_found'));
   });
@@ -270,7 +333,11 @@ export function buildServer(options: BuildServerOptions) {
         request.routeOptions.url === '/v1/approval-requests/:approvalRequestId' ||
         request.routeOptions.url === '/v1/executions' ||
         request.routeOptions.url === '/v1/executions/:executionId/result' ||
-        request.routeOptions.url === '/v1/executions/:executionId')
+        request.routeOptions.url === '/v1/executions/:executionId' ||
+        request.routeOptions.url === '/v1/execution-authorizations' ||
+        request.routeOptions.url === '/v1/execution-authorizations/redeem' ||
+        request.routeOptions.url ===
+          '/v1/execution-authorizations/:executionAuthorizationId/complete')
     ) {
       reply.header('cache-control', 'no-store');
       await reply
