@@ -17,10 +17,20 @@ agent-scoped idempotency, PostgreSQL rate limits, safe decision evidence views, 
 requests, immutable human resolutions, agent-scoped status polling, bounded agent-reported
 execution start/result records, derived governed history, bounded analysis, manual incidents, and
 environment-scoped controls for new optional telemetry. The synthetic identity adapter remains for
-explicit local development only; production password mode rejects it. Bastion
-does not execute or independently verify actions, issue execution permits, provide enterprise
-identity, publish SDK packages, automate alerts/remediation, enforce retention/export, or connect
-its synthetic invoice examples to a payment processor.
+explicit local development only; production password mode rejects it. Phase C (2026-12-27) adds
+scoped agent/executor credentials and opaque, single-use execution authorizations: an
+agent-scoped credential issues a short-lived reference bound to an authorization decision, and a
+separate executor-scoped credential redeems it presenting the exact action/parameters, which the
+server re-verifies against the canonical digest before the executor completes a simulated outcome
+(`POST /v1/execution-authorizations`, `/redeem`, `/:id/complete`; migration 0011). This is
+enforcement support for the synthetic support-refund reference workflow only: amounts are integer
+USD cents, `order_eligible` must be explicitly `true`, ineligible/fractional/negative amounts deny,
+and no real money moves and no payment provider is connected. Bastion does not itself perform the
+customer tool action or independently verify the external side effect beyond the executor's
+completion record, provide enterprise identity, publish SDK packages, automate
+alerts/remediation, enforce retention/export, or connect its synthetic invoice examples to a
+payment processor. Docker/Postgres 18.4 compose and production boot were not proven (local
+Postgres 16 only); builder validation stands at 0 conversations.
 
 The monorepo now contains exactly two websites: the private customer control plane in `apps/web` and
 the public, static-content-only marketing site in `apps/marketing`. `apps/gateway` remains an API
@@ -199,9 +209,12 @@ approved resolution. Deny can never start. A committed start remains reportable 
 expiry, subject to current tenant, environment, agent, and credential state.
 
 `/app/executions` and `/app/executions/[executionId]` are tenant-scoped operational views available
-to all active roles. They display only validated safe metadata. Execution status is reported by the
-agent: Bastion did not execute or independently verify the action, and the records are not execution
-permits or proof of an external side effect.
+to all active roles. They display only validated safe metadata. For this legacy execution path,
+status is reported by the agent: Bastion did not execute or independently verify the action, and
+these agent-reported records are not execution permits or proof of an external side effect. (The
+separate Phase C execution-authorization records above are single-use, digest-bound permits
+redeemed by an isolated executor; likewise they prove redemption/completion records, not the
+external side effect itself.)
 
 `/app/history`, `/app/history/[authorizationRequestId]`, and
 `/app/agents/[agentId]/history` derive a tenant-scoped governed lifecycle from committed
@@ -397,6 +410,9 @@ pnpm exec vitest run apps/gateway/test/execution-socket.integration.test.ts \
 - [Architecture decisions](docs/adr/)
 - [Instructions for coding agents](AGENTS.md)
 
-Phase 9.3 adds private, locally built server SDKs but no package publication or deployment. Bastion
-does not execute tools, independently verify outcomes, issue permits, add enterprise SSO, automate
+Phase 9.3 adds private, locally built server SDKs but no package publication or deployment. Phase C
+adds the execution-authorization redemption path described above (agent issue / executor redeem with
+digest re-verification, expiry, replay and concurrency protection) for the synthetic refund workflow;
+it still does not perform customer tools itself, independently verify external outcomes beyond
+executor completion records, move real money or call a payment provider, add enterprise SSO, automate
 alerts/remediation, enforce retention/export, create external infrastructure, or begin Phase 9.4.
