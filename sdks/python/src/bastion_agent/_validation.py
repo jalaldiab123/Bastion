@@ -13,6 +13,7 @@ IDENTIFIER = re.compile(r"^[a-z][a-z0-9._:-]{0,127}$")
 IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9._:-]{16,128}$")
 RESULT_CODE = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")
 EXECUTION_REFERENCE = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
+CANONICAL_REQUEST_DIGEST = re.compile(r"^[a-f0-9]{64}$")
 DANGEROUS_KEYS = {"__proto__", "constructor", "prototype"}
 
 
@@ -265,12 +266,10 @@ def _safe_json_tree(value: Any) -> bool:
             return True
         if isinstance(item, str):
             return len(item) <= 1024
-        if isinstance(item, (int, float)):
-            return (
-                not isinstance(item, bool)
-                and math.isfinite(item)
-                and -(2**53 - 1) <= item <= 2**53 - 1
-            )
+        if isinstance(item, float):
+            return math.isfinite(item) and item.is_integer() and -(2**53 - 1) <= item <= 2**53 - 1
+        if isinstance(item, int):
+            return -(2**53 - 1) <= item <= 2**53 - 1
         if depth > 8 or not isinstance(item, (dict, list)) or id(item) in ancestors:
             return False
         ancestors.add(id(item))
@@ -292,3 +291,22 @@ def _safe_json_tree(value: Any) -> bool:
             ancestors.remove(id(item))
 
     return visit(value, 0)
+
+
+def is_safe_attributes(value: Any) -> bool:
+    """TS `attributes` schema: isSafeJsonTree + encoded size <= 16 KiB."""
+    if not isinstance(value, dict) or not _safe_json_tree(value):
+        return False
+    try:
+        return len(canonical_json(value)) <= 16 * 1024
+    except ValidationError:
+        return False
+
+
+def is_bounded_scalar_object(value: Any) -> bool:
+    """TS `boundedScalarRecord`: dangerous keys/keys/length bounded; jsonScalar
+    numbers are finite within safe range (fractions allowed, unlike attributes)."""
+    try:
+        return _bounded_scalar_object(value)
+    except ValidationError:
+        return False
