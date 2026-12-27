@@ -8,6 +8,7 @@ import {
   DomainError,
   issueAgentCredentialInputSchema,
   updateAgentInputSchema,
+  type AgentCredentialScope,
   type AgentStatus,
 } from '@bastion/shared';
 
@@ -40,6 +41,7 @@ export type OrganizationAgent = Readonly<{
 
 export type AgentCredentialMetadata = Readonly<{
   createdAt: Date;
+  credentialScope: AgentCredentialScope;
   expiresAt: Date | null;
   id: string;
   label: string;
@@ -365,6 +367,7 @@ export async function listAgentCredentials(
     return transaction
       .select({
         createdAt: agentCredentials.createdAt,
+        credentialScope: agentCredentials.credentialScope,
         expiresAt: agentCredentials.expiresAt,
         id: agentCredentials.id,
         label: agentCredentials.label,
@@ -387,7 +390,12 @@ export async function issueAgentCredential(
   database: DatabaseRuntime,
   context: SessionContext,
   organizationId: string,
-  rawInput: Readonly<{ agentId: string; expiresAt: Date | null; label: string }>,
+  rawInput: Readonly<{
+    agentId: string;
+    credentialScope?: AgentCredentialScope;
+    expiresAt: Date | null;
+    label: string;
+  }>,
   requestId: string,
   now: Date = new Date(),
 ): Promise<IssuedAgentCredentialResult> {
@@ -421,6 +429,7 @@ export async function issueAgentCredential(
       await transaction.insert(agentCredentials).values({
         agentId: input.agentId,
         createdAt: now,
+        credentialScope: input.credentialScope,
         createdByUserId: context.userId,
         expiresAt: input.expiresAt,
         id: issued.credentialId,
@@ -455,6 +464,7 @@ export async function issueAgentCredential(
       return {
         credential: {
           createdAt: now,
+          credentialScope: input.credentialScope,
           expiresAt: input.expiresAt,
           id: issued.credentialId,
           label: input.label,
