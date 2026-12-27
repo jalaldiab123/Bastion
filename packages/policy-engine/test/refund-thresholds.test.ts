@@ -53,6 +53,12 @@ describe('synthetic support refund thresholds', () => {
     expect(result.defaulted).toBe(false);
   });
 
+  it.each([-500, -1] as const)('negative amount_cents %i denies (never allows)', (amountCents) => {
+    const result = evaluate({ amount_cents: amountCents, currency: 'USD' });
+    expect(result.effect).toBe('deny');
+    expect(result.reasonCode).toBe('REFUND_BLOCKED');
+  });
+
   it('default-denies missing, non-numeric, or non-USD amounts', () => {
     for (const attributes of [
       { currency: 'USD' },
