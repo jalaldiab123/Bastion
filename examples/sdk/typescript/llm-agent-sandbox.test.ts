@@ -5,7 +5,7 @@
  * malformed or overclaiming model output fails validation BEFORE any
  * Bastion authorize call (a counting stub records zero calls), the
  * trusted context -- never the model -- decides eligibility, env
- * selection returns the labelled mock when LLM_API_KEY is absent, and
+ * selection returns the labelled mock when OPENAI_API_KEY/LLM_API_KEY is absent, and
  * the live OpenAI-compatible client sends its key only as the
  * Authorization header to a stub fetch (never into errors or labels).
  *
@@ -22,6 +22,8 @@ import {
   createModelClientFromEnv,
   MockModelClient,
   OpenAICompatibleModelClient,
+  PROPOSE_REFUND_TOOL,
+  extractFunctionCallArguments,
   proposeAndValidateRefund,
   validateRefundProposal,
   type RefundModelClient,
@@ -392,44 +394,178 @@ describe('createModelClientFromEnv selection', () => {
   });
 });
 
-describe('OpenAICompatibleModelClient with stub fetch', () => {
+describe('OpenAICompatibleModelClient Responses tool calling (stub fetch)', () => {
   const secretKey = 'test-key-do-not-print';
 
-  it('sends Authorization to the stub endpoint and parses JSON content', async () => {
+  function stubReturning(payload: unknown): {
+    fetchImpl: typeof fetch;
+    seen: { url: string; init: RequestInit }[];
+  } {
     const seen: { url: string; init: RequestInit }[] = [];
-    const stubFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
       seen.push({ init: init ?? {}, url: String(url) });
-      return new Response(
-        JSON.stringify({
-          output_text: '{"orderId":"order-1001","amount_cents":4500,"currency":"USD"}',
-        }),
-        { headers: { 'content-type': 'application/json' }, status: 200 },
-      );
+      return new Response(JSON.stringify(payload), {
+        headers: { 'content-type': 'application/json' },
+        status: 200,
+      });
     }) as typeof fetch;
+    return { fetchImpl, seen };
+  }
 
-    const client = new OpenAICompatibleModelClient({ apiKey: secretKey, fetchImpl: stubFetch });
+  function functionCallPayload(args: unknown, name = 'propose_refund'): unknown {
+    return {
+      output: [
+        {
+          arguments: typeof args === 'string' ? args : JSON.stringify(args),
+          name,
+          type: 'function_call',
+        },
+      ],
+      status: 'completed',
+    };
+  }
+
+  it('sends the single strict propose_refund tool and parses its function_call', async () => {
+    const { fetchImpl, seen } = stubReturning(
+      functionCallPayload({ amount_cents: 4500, currency: 'USD', orderId: 'order-1001' }),
+    );
+    const client = new OpenAICompatibleModelClient({ apiKey: secretKey, fetchImpl });
     const raw = await client.proposeRefund({
       customerMessage: 'Refund $45',
       orderId: 'order-1001',
     });
     expect(raw).toEqual({ amount_cents: 4500, currency: 'USD', orderId: 'order-1001' });
+    // Same strict outside-model gate as the mock path:
+    expect(validateRefundProposal(raw)).toEqual({
+      amount_cents: 4500,
+      currency: 'USD',
+      orderId: 'order-1001',
+    });
     expect(seen).toHaveLength(1);
     expect(seen[0]?.url).toBe('https://api.openai.com/v1/responses');
     const headers = seen[0]?.init.headers as Record<string, string>;
     expect(headers['authorization']).toBe(`Bearer ${secretKey}`);
-    const body = JSON.parse(String(seen[0]?.init.body)) as Record<string, unknown>;
-    expect(body['model']).toBe('gpt-6.2-sol');
+    const body = JSON.parse(String(seen[0]?.init.body)) as {
+      model?: unknown;
+      text?: unknown;
+      tool_choice?: unknown;
+      tools?: unknown;
+    };
+    expect(body.model).toBe('gpt-6.2-sol');
+    expect(body.tool_choice).toBe('required');
+    expect(body.text).toBeUndefined();
+    expect(body.tools).toEqual([PROPOSE_REFUND_TOOL]);
+    const tool = (body.tools as ReadonlyArray<Record<string, unknown>> | undefined)?.[0];
+    const parameters = tool?.['parameters'] as
+      | Readonly<{
+          additionalProperties?: unknown;
+          properties?: Readonly<Record<string, Readonly<{ type?: unknown }> | undefined>>;
+          required?: unknown;
+        }>
+      | undefined;
+    expect(tool?.['type']).toBe('function');
+    expect(tool?.['name']).toBe('propose_refund');
+    expect(tool?.['strict']).toBe(true);
+    expect(parameters?.additionalProperties).toBe(false);
+    expect(parameters?.required).toEqual(['orderId', 'amount_cents', 'currency']);
+    expect(parameters?.properties?.['amount_cents']?.type).toBe('integer');
+    expect(parameters?.properties?.['orderId']?.type).toBe('string');
+    expect(parameters?.properties?.['currency']?.type).toBe('string');
     expect(client.label).not.toContain(secretKey);
+    expect(client.label).toContain('gpt-6.2-sol');
+  });
+
+  it('fails closed on plain-text output with no function call', async () => {
+    const { fetchImpl } = stubReturning({
+      output: [
+        {
+          content: [
+            {
+              text: '{"orderId":"order-1001","amount_cents":4500,"currency":"USD"}',
+              type: 'output_text',
+            },
+          ],
+          type: 'message',
+        },
+      ],
+    });
+    const client = new OpenAICompatibleModelClient({ apiKey: secretKey, fetchImpl });
+    await expect(
+      client.proposeRefund({ customerMessage: 'Refund $45', orderId: 'order-1001' }),
+    ).rejects.toThrow(ValidationError);
+    expect(() => extractFunctionCallArguments({ output_text: '{}' })).toThrow(ValidationError);
+  });
+
+  it('fails closed on multiple function calls', async () => {
+    const payload = {
+      output: [
+        {
+          arguments: '{"orderId":"order-1001","amount_cents":4500,"currency":"USD"}',
+          name: 'propose_refund',
+          type: 'function_call',
+        },
+        {
+          arguments: '{"orderId":"order-1001","amount_cents":4500,"currency":"USD"}',
+          name: 'propose_refund',
+          type: 'function_call',
+        },
+      ],
+    };
+    const { fetchImpl } = stubReturning(payload);
+    const client = new OpenAICompatibleModelClient({ apiKey: secretKey, fetchImpl });
+    await expect(
+      client.proposeRefund({ customerMessage: 'x', orderId: 'order-1001' }),
+    ).rejects.toThrow(ValidationError);
+  });
+
+  it('fails closed on a wrongly named function call', async () => {
+    const { fetchImpl } = stubReturning(
+      functionCallPayload(
+        { amount_cents: 4500, currency: 'USD', orderId: 'order-1001' },
+        'execute_refund',
+      ),
+    );
+    const client = new OpenAICompatibleModelClient({ apiKey: secretKey, fetchImpl });
+    await expect(
+      client.proposeRefund({ customerMessage: 'x', orderId: 'order-1001' }),
+    ).rejects.toThrow(ValidationError);
+  });
+
+  it('fails closed on missing or non-JSON function arguments', async () => {
+    for (const payload of [
+      { output: [{ name: 'propose_refund', type: 'function_call' }] },
+      functionCallPayload('not-json{'),
+      functionCallPayload(''),
+      { output: [{ arguments: 4500, name: 'propose_refund', type: 'function_call' }] },
+    ]) {
+      const { fetchImpl } = stubReturning(payload);
+      const client = new OpenAICompatibleModelClient({ apiKey: secretKey, fetchImpl });
+      await expect(
+        client.proposeRefund({ customerMessage: 'x', orderId: 'order-1001' }),
+      ).rejects.toThrow(ValidationError);
+    }
+  });
+
+  it('parsed arguments still pass strict validation (extra key / fractional fail closed)', async () => {
+    for (const args of [
+      { amount_cents: 4500, currency: 'USD', orderId: 'order-1001', order_eligible: true },
+      { amount_cents: 45.5, currency: 'USD', orderId: 'order-1001' },
+      { amount_cents: '4500', currency: 'USD', orderId: 'order-1001' },
+      { amount_cents: -500, currency: 'USD', orderId: 'order-1001' },
+      { amount_cents: 4500, currency: 'EUR', orderId: 'order-1001' },
+    ]) {
+      const { fetchImpl } = stubReturning(functionCallPayload(args));
+      const client = new OpenAICompatibleModelClient({ apiKey: secretKey, fetchImpl });
+      const raw = await client.proposeRefund({ customerMessage: 'x', orderId: 'order-1001' });
+      expect(() => validateRefundProposal(raw)).toThrow(ValidationError);
+    }
   });
 
   it('never puts the key in thrown errors on transport failure', async () => {
     const failingFetch = (async () => {
       throw new Error('network down');
     }) as typeof fetch;
-    const client = new OpenAICompatibleModelClient({
-      apiKey: secretKey,
-      fetchImpl: failingFetch,
-    });
+    const client = new OpenAICompatibleModelClient({ apiKey: secretKey, fetchImpl: failingFetch });
     const error = await client
       .proposeRefund({ customerMessage: 'x', orderId: 'order-1001' })
       .catch((e: unknown) => e);
@@ -440,10 +576,7 @@ describe('OpenAICompatibleModelClient with stub fetch', () => {
 
   it('never puts the key in thrown errors on HTTP failure', async () => {
     const failingFetch = (async () => new Response('nope', { status: 401 })) as typeof fetch;
-    const client = new OpenAICompatibleModelClient({
-      apiKey: secretKey,
-      fetchImpl: failingFetch,
-    });
+    const client = new OpenAICompatibleModelClient({ apiKey: secretKey, fetchImpl: failingFetch });
     const error = await client
       .proposeRefund({ customerMessage: 'x', orderId: 'order-1001' })
       .catch((e: unknown) => e);
