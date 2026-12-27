@@ -130,8 +130,9 @@ PG18.4 and never production.
 - Live SDK mode: `DATABASE_URL=postgresql://postgres@127.0.0.1:5433/bastion_tg`
   runner, 16/16 PASS (listening gateway 127.0.0.1:3102, PG 16.16 queried).
 - Live spawned-executor mode: same runner with
-  `LLM_SANDBOX_SPAWN_EXECUTOR=1` (separate executor process on 3201,
-  gateway 3103), 16/16 PASS, including scenario 8 blocked by executor
+  `LLM_SANDBOX_SPAWN_EXECUTOR=1` (committed artifact: separate executor
+  process on 3203, gateway 127.0.0.1:3105; defaults are gateway 3102 and
+  executor 3200), 16/16 PASS, including scenario 8 blocked by executor
   recheck `ValidationError` (400 mapped), scenario 12 `GET /ledger -> 404`
   with zero ledger entries for the bypassed id, and scenario 15
   `restarted=true; ledgerBefore=1 ledgerAfter=1` (durable dedupe).
@@ -157,9 +158,11 @@ PG18.4 and never production.
 - Designed: plan, ADRs, test matrix — yes (`docs/PHASE_D1_PLAN.md`).
 - Implemented: agent adapter (mock + Responses), trusted records, runner,
   isolated executor service with durable ledger — yes, in this repo.
-- Automatically tested: 39 + 36 unit tests, typecheck/lint/format gates,
-  CI on final HEAD (observed separately; only a completed successful run on
-  the exact final HEAD counts).
+- Automatically tested: 44 + 40 unit tests, typecheck/lint/format gates,
+  CI (`pnpm test`, root vitest config includes only `apps/` + `packages/`)
+  does not execute either example suite; the 44 + 40 example tests rest on
+  the local full-tree runs recorded here, and CI green counts only for a
+  completed successful run observed on the exact final HEAD.
 - Locally verified: live listening gateway 16/16 both modes on PG16-local.
 - Live LLM verified: NOT verified — no key present; mock-model only.
 - Isolation verified: separate-process reference configuration only, as
