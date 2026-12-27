@@ -12,6 +12,7 @@ T = TypeVar("T")
 IDENTIFIER = re.compile(r"^[a-z][a-z0-9._:-]{0,127}$")
 IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9._:-]{16,128}$")
 RESULT_CODE = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")
+EXECUTION_REFERENCE = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
 DANGEROUS_KEYS = {"__proto__", "constructor", "prototype"}
 
 
@@ -123,6 +124,77 @@ def validate_execution_result_request(value: dict[str, Any]) -> dict[str, Any]:
     metadata = value.get("resultMetadata")
     if metadata is not None and not _bounded_scalar_object(metadata):
         raise ValidationError("Invalid execution result request")
+    return value
+
+
+def _schema_version_one(value: dict[str, Any]) -> bool:
+    return type(value.get("schemaVersion")) is int and value["schemaVersion"] == 1
+
+
+def validate_execution_authorization_issue_request(value: dict[str, Any]) -> dict[str, Any]:
+    _strict_keys(
+        value,
+        {"authorizationDecisionId", "externalReference", "schemaVersion"},
+        {"authorizationDecisionId", "schemaVersion"},
+    )
+    validate_uuid(_string(value["authorizationDecisionId"]))
+    if not _schema_version_one(value):
+        raise ValidationError("Invalid execution authorization issue request")
+    reference = value.get("externalReference")
+    if reference is not None and (not isinstance(reference, str) or not 1 <= len(reference) <= 128):
+        raise ValidationError("Invalid execution authorization issue request")
+    return value
+
+
+def validate_execution_authorization_redeem_request(value: dict[str, Any]) -> dict[str, Any]:
+    _strict_keys(
+        value,
+        {
+            "action",
+            "approvalContext",
+            "attributes",
+            "reference",
+            "resourceType",
+            "schemaVersion",
+            "tool",
+        },
+        {"action", "attributes", "reference", "schemaVersion", "tool"},
+    )
+    if (
+        not _schema_version_one(value)
+        or not _identifier(value["action"])
+        or not _identifier(value["tool"])
+        or not isinstance(value["reference"], str)
+        or EXECUTION_REFERENCE.fullmatch(value["reference"]) is None
+        or not isinstance(value["attributes"], dict)
+    ):
+        raise ValidationError("Invalid execution authorization redeem request")
+    resource = value.get("resourceType")
+    if resource is not None and not _identifier(resource):
+        raise ValidationError("Invalid execution authorization redeem request")
+    attributes = value["attributes"]
+    if not _safe_json_tree(attributes) or len(canonical_json(attributes)) > 16 * 1024:
+        raise ValidationError("Invalid execution authorization redeem request")
+    context = value.get("approvalContext")
+    if context is not None and not _bounded_scalar_object(context):
+        raise ValidationError("Invalid execution authorization redeem request")
+    return value
+
+
+def validate_execution_authorization_complete_request(value: dict[str, Any]) -> dict[str, Any]:
+    _strict_keys(
+        value,
+        {"outcome", "resultCode", "resultMetadata", "schemaVersion"},
+        {"outcome", "schemaVersion"},
+    )
+    if not _schema_version_one(value) or value["outcome"] not in {"succeeded", "failed"}:
+        raise ValidationError("Invalid execution authorization complete request")
+    code = value.get("resultCode")
+    if code is not None and (not isinstance(code, str) or RESULT_CODE.fullmatch(code) is None):
+        raise ValidationError("Invalid execution authorization complete request")
+    metadata = value.get("resultMetadata")
+    if metadata is not None and not _bounded_scalar_object(metadata):
+        raise ValidationError("Invalid execution authorization complete request")
     return value
 
 
