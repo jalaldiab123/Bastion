@@ -537,6 +537,7 @@ async function authorizeAgentActionInternal(
         transaction,
         candidate,
         rawToken,
+        'agent',
       );
       if (lockedCredential === null) return { status: 'unauthenticated' } as const;
       const authenticatedAt = await readAgentCredentialDatabaseTime(transaction);
