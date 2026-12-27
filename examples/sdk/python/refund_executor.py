@@ -22,12 +22,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
-
-_SDK_SRC = os.path.join(
-    os.path.dirname(__file__), "..", "..", "..", "sdks", "python", "src"
-)
-sys.path.insert(0, _SDK_SRC)
 
 from bastion_agent import BastionClient, BastionExecutorClient
 
@@ -45,9 +39,7 @@ def _required(name: str) -> str:
 def _amount_cents() -> int:
     raw = os.environ.get("BASTION_REFUND_AMOUNT_CENTS", "5000")
     if re.fullmatch(r"[0-9]+", raw) is None:
-        raise SystemExit(
-            "BASTION_REFUND_AMOUNT_CENTS must be a non-negative integer (USD cents)"
-        )
+        raise SystemExit("BASTION_REFUND_AMOUNT_CENTS must be a non-negative integer (USD cents)")
     return int(raw)
 
 
@@ -65,9 +57,7 @@ def main() -> None:
     reference = issued.response["reference"]
     execution_authorization_id = issued.response["executionAuthorizationId"]
 
-    with BastionExecutorClient(
-        base_url=gateway_url, credential=executor_credential
-    ) as executor:
+    with BastionExecutorClient(base_url=gateway_url, credential=executor_credential) as executor:
         redeemed = executor.redeem_execution_authorization(
             {
                 "action": "issue_refund",
