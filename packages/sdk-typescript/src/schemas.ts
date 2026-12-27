@@ -49,6 +49,27 @@ export const executionResultRequestSchema = z.strictObject({
   resultMetadata: boundedScalarRecord.optional(),
   schemaVersion: z.literal(1),
 });
+const executionAuthorizationReference = z
+  .string()
+  .min(32)
+  .max(256)
+  .regex(/^[A-Za-z0-9_-]+$/u);
+const executionAuthorizationExternalReference = z.string().min(1).max(128);
+export const executionAuthorizationIssueRequestSchema = z.strictObject({
+  authorizationDecisionId: uuid,
+  externalReference: executionAuthorizationExternalReference.optional(),
+  schemaVersion: z.literal(1),
+});
+export const executionAuthorizationRedeemRequestSchema = z.strictObject({
+  action: identifier,
+  approvalContext: boundedScalarRecord.optional(),
+  attributes,
+  reference: executionAuthorizationReference,
+  resourceType: identifier.optional(),
+  schemaVersion: z.literal(1),
+  tool: identifier,
+});
+export const executionAuthorizationCompleteRequestSchema = executionResultRequestSchema;
 const matchedRule = z.strictObject({
   effect,
   policyId: uuid,
@@ -163,6 +184,40 @@ export const executionStatusResponseSchema = z
         : value.reportedAt !== null,
     { message: 'invalid_execution_state' },
   );
+export const executionAuthorizationIssueResponseSchema = z.strictObject({
+  authorizationDecisionId: uuid,
+  authorizationRequestId: uuid,
+  expiresAt: timestamp,
+  executionAuthorizationId: uuid,
+  externalReference: executionAuthorizationExternalReference.nullable(),
+  reference: executionAuthorizationReference,
+  schemaVersion: z.literal(1),
+  status: z.literal('issued'),
+});
+export const executionAuthorizationRedeemResponseSchema = z.strictObject({
+  authorizationDecisionId: uuid,
+  authorizationRequestId: uuid,
+  canonicalRequestDigest: z.string().regex(/^[a-f0-9]{64}$/u),
+  executionAuthorizationId: uuid,
+  externalReference: executionAuthorizationExternalReference.nullable(),
+  presentedParams: z.strictObject({
+    action: identifier,
+    approvalContext: boundedScalarRecord.nullable(),
+    attributes,
+    resourceType: identifier.nullable(),
+    tool: identifier,
+  }),
+  schemaVersion: z.literal(1),
+  status: z.literal('redeemed'),
+});
+export const executionAuthorizationCompleteResponseSchema = z.strictObject({
+  completedAt: timestamp,
+  executionAuthorizationId: uuid,
+  idempotentReplay: z.boolean(),
+  resultCode: z.string().nullable(),
+  schemaVersion: z.literal(1),
+  status: z.enum(['succeeded', 'failed']),
+});
 export const agentIdentityResponseSchema = z.strictObject({
   identity: z.strictObject({
     agentDisplayName: z.string(),
