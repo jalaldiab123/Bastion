@@ -55,6 +55,10 @@ function conditionMatches(
   if (condition.operator === 'exists') return resolved.exists;
   if (condition.operator === 'not_exists') return !resolved.exists;
   if (!resolved.exists) return false;
+  if (condition.operator === 'integer' || condition.operator === 'not_integer') {
+    const isInteger = typeof resolved.value === 'number' && Number.isInteger(resolved.value);
+    return condition.operator === 'integer' ? isInteger : !isInteger;
+  }
   const right = condition.value;
   if (condition.operator === 'in' || condition.operator === 'not_in') {
     if (!isScalarArray(right)) return false;
