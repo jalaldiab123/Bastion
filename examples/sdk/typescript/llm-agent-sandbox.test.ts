@@ -10,7 +10,7 @@
  * Authorization header to a stub fetch (never into errors or labels).
  *
  * Run (from repo root, packages built):
- *   pnpm exec vitest run examples/sdk/typescript/llm-agent-sandbox.test.ts
+ *   pnpm exec vitest run --config examples/sdk/typescript/vitest.config.ts examples/sdk/typescript/llm-agent-sandbox.test.ts
  */
 import { describe, expect, it } from 'vitest';
 
