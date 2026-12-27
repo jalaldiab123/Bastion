@@ -15,6 +15,15 @@ export const AUTHORIZATION_DECISION_EFFECTS = ['allow', 'deny', 'approval_requir
 export const APPROVAL_EFFECTIVE_STATUSES = ['pending', 'approved', 'rejected', 'expired'] as const;
 export const APPROVAL_RESOLUTION_OUTCOMES = ['approved', 'rejected'] as const;
 export const EXECUTION_OUTCOMES = ['succeeded', 'failed'] as const;
+export const AGENT_CREDENTIAL_SCOPES = ['agent', 'executor'] as const;
+export const EXECUTION_AUTHORIZATION_STATUSES = [
+  'issued',
+  'redeemed',
+  'succeeded',
+  'failed',
+  'expired',
+  'rejected',
+] as const;
 export const EXECUTION_STATUSES = ['started', ...EXECUTION_OUTCOMES] as const;
 export const HUMAN_AUTHENTICATION_METHODS = [
   'development',
@@ -67,6 +76,8 @@ export type AuthorizationDecisionEffect = (typeof AUTHORIZATION_DECISION_EFFECTS
 export type ApprovalEffectiveStatus = (typeof APPROVAL_EFFECTIVE_STATUSES)[number];
 export type ApprovalResolutionOutcome = (typeof APPROVAL_RESOLUTION_OUTCOMES)[number];
 export type ExecutionOutcome = (typeof EXECUTION_OUTCOMES)[number];
+export type AgentCredentialScope = (typeof AGENT_CREDENTIAL_SCOPES)[number];
+export type ExecutionAuthorizationStatus = (typeof EXECUTION_AUTHORIZATION_STATUSES)[number];
 export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number];
 export type HumanAuthenticationMethod = (typeof HUMAN_AUTHENTICATION_METHODS)[number];
 export type HumanAuthRateScope = (typeof HUMAN_AUTH_RATE_SCOPES)[number];
@@ -204,6 +215,7 @@ export const updateAgentStatusInputSchema = z.object({
 });
 export const issueAgentCredentialInputSchema = z.object({
   agentId: opaqueIdSchema,
+  credentialScope: z.enum(AGENT_CREDENTIAL_SCOPES).default('agent'),
   expiresAt: agentCredentialExpirationSchema,
   label: agentCredentialLabelSchema,
 });
@@ -438,6 +450,82 @@ export const executionResultRequestSchema = z.strictObject({
   schemaVersion: z.literal(1),
 });
 export const executionPageSchema = z.coerce.number().int().min(1).max(100).default(1);
+
+/**
+ * Phase C enforced-execution (PEP) contracts.
+ * Authorization (PDP) and approval (human) remain distinct from
+ * execution authorization: a short-lived opaque reference is issued
+ * for an allowed/approved decision, redeemed single-use by an
+ * executor-scoped credential after digest re-verification, then
+ * completed by the same executor with the simulated outcome.
+ */
+export const executionAuthorizationIssueRequestSchema = z.strictObject({
+  authorizationDecisionId: opaqueIdSchema,
+  externalReference: executionExternalReferenceSchema.optional(),
+  schemaVersion: z.literal(1),
+});
+export const executionAuthorizationRedeemRequestSchema = z.strictObject({
+  action: authorizationIdentifierSchema,
+  approvalContext: approvalContextSchema.optional(),
+  attributes: z.record(z.string(), z.unknown()),
+  reference: z
+    .string()
+    .min(32)
+    .max(256)
+    .regex(/^[A-Za-z0-9_-]+$/u),
+  resourceType: authorizationIdentifierSchema.optional(),
+  schemaVersion: z.literal(1),
+  tool: authorizationIdentifierSchema,
+});
+export const executionAuthorizationCompleteRequestSchema = z.strictObject({
+  outcome: executionOutcomeSchema,
+  resultCode: executionResultCodeSchema.optional(),
+  resultMetadata: executionResultMetadataSchema.optional(),
+  schemaVersion: z.literal(1),
+});
+export type ExecutionAuthorizationIssueRequest = z.infer<
+  typeof executionAuthorizationIssueRequestSchema
+>;
+export type ExecutionAuthorizationRedeemRequest = z.infer<
+  typeof executionAuthorizationRedeemRequestSchema
+>;
+export type ExecutionAuthorizationCompleteRequest = z.infer<
+  typeof executionAuthorizationCompleteRequestSchema
+>;
+export type ExecutionAuthorizationIssueResponse = Readonly<{
+  authorizationDecisionId: string;
+  authorizationRequestId: string;
+  expiresAt: string;
+  executionAuthorizationId: string;
+  externalReference: string | null;
+  reference: string;
+  schemaVersion: 1;
+  status: 'issued';
+}>;
+export type ExecutionAuthorizationRedeemResponse = Readonly<{
+  authorizationDecisionId: string;
+  authorizationRequestId: string;
+  canonicalRequestDigest: string;
+  executionAuthorizationId: string;
+  externalReference: string | null;
+  presentedParams: Readonly<{
+    action: string;
+    approvalContext: Readonly<Record<string, unknown>> | null;
+    attributes: Readonly<Record<string, unknown>>;
+    resourceType: string | null;
+    tool: string;
+  }>;
+  schemaVersion: 1;
+  status: 'redeemed';
+}>;
+export type ExecutionAuthorizationCompleteResponse = Readonly<{
+  completedAt: string;
+  executionAuthorizationId: string;
+  idempotentReplay: boolean;
+  resultCode: string | null;
+  schemaVersion: 1;
+  status: ExecutionOutcome;
+}>;
 export type ExecutionResultMetadata = z.infer<typeof executionResultMetadataSchema>;
 export type ExecutionStartRequest = z.infer<typeof executionStartRequestSchema>;
 export type ExecutionResultRequest = z.infer<typeof executionResultRequestSchema>;
