@@ -5,7 +5,7 @@ import {
   parseAgentCredential,
   verifyAgentCredentialHash,
 } from '@bastion/auth';
-import type { AgentStatus } from '@bastion/shared';
+import type { AgentCredentialScope, AgentStatus } from '@bastion/shared';
 
 import type { DatabaseRuntime } from './index.js';
 import { agentCredentials, agents, environments, organizations } from './schema.js';
@@ -15,6 +15,7 @@ export const AGENT_CREDENTIAL_TOUCH_INTERVAL_MILLISECONDS = 5 * 60 * 1_000;
 
 export type AgentIdentityContext = Readonly<{
   agentDisplayName: string;
+  credentialScope: AgentCredentialScope;
   agentId: string;
   agentStatus: AgentStatus;
   credentialId: string;
@@ -32,6 +33,7 @@ const failed = (reason: 'invalid_credential' | 'malformed_credential'): AgentAut
 
 export type AgentCredentialCandidate = Readonly<{
   agentId: string;
+  credentialScope: AgentCredentialScope;
   credentialId: string;
   environmentId: string;
   organizationId: string;
@@ -67,6 +69,7 @@ export async function loadAgentCredentialCandidate(
     .select({
       agentId: agentCredentials.agentId,
       credentialId: agentCredentials.id,
+      credentialScope: agentCredentials.credentialScope,
       environmentId: agents.environmentId,
       organizationId: agentCredentials.organizationId,
       verifier: agentCredentials.verifier,
@@ -87,6 +90,7 @@ export async function loadAgentCredentialCandidate(
   return Object.freeze({
     agentId: candidate.agentId,
     credentialId: candidate.credentialId,
+    credentialScope: candidate.credentialScope ?? 'agent',
     environmentId: candidate.environmentId,
     organizationId: candidate.organizationId,
   });
@@ -116,13 +120,14 @@ async function lockAgentCredential(
   if (activeAgent === undefined) return null;
   const credential = await transaction.execute<{
     agentId: string;
+    credentialScope: AgentCredentialScope;
     id: string;
     organizationId: string;
     publicPrefix: string;
     expiresAt: unknown;
     verifier: Buffer;
   }>(
-    sql`select ${agentCredentials.agentId} as "agentId", ${agentCredentials.id} as "id", ${agentCredentials.organizationId} as "organizationId", ${agentCredentials.publicPrefix} as "publicPrefix", ${agentCredentials.expiresAt} as "expiresAt", ${agentCredentials.verifier} as "verifier" from ${agentCredentials} where ${agentCredentials.id} = ${candidate.credentialId} and ${agentCredentials.organizationId} = ${candidate.organizationId} and ${agentCredentials.agentId} = ${candidate.agentId} and ${agentCredentials.verifierVersion} = ${AGENT_CREDENTIAL_VERIFIER_VERSION} and ${agentCredentials.revokedAt} is null for update`,
+    sql`select ${agentCredentials.agentId} as "agentId", ${agentCredentials.credentialScope} as "credentialScope", ${agentCredentials.id} as "id", ${agentCredentials.organizationId} as "organizationId", ${agentCredentials.publicPrefix} as "publicPrefix", ${agentCredentials.expiresAt} as "expiresAt", ${agentCredentials.verifier} as "verifier" from ${agentCredentials} where ${agentCredentials.id} = ${candidate.credentialId} and ${agentCredentials.organizationId} = ${candidate.organizationId} and ${agentCredentials.agentId} = ${candidate.agentId} and ${agentCredentials.verifierVersion} = ${AGENT_CREDENTIAL_VERIFIER_VERSION} and ${agentCredentials.revokedAt} is null for update`,
   );
   const activeCredential = credential.rows[0];
   if (
@@ -135,6 +140,7 @@ async function lockAgentCredential(
     context: Object.freeze({
       agentDisplayName: activeAgent.displayName,
       agentId: activeAgent.id,
+      credentialScope: activeCredential.credentialScope ?? 'agent',
       agentStatus: activeAgent.status,
       credentialId: activeCredential.id,
       credentialPublicPrefix: activeCredential.publicPrefix,
@@ -149,8 +155,12 @@ export async function lockAgentCredentialForAuthorization(
   transaction: TenantTransaction,
   candidate: AgentCredentialCandidate,
   rawToken: string,
+  expectedScope?: AgentCredentialScope,
 ): Promise<LockedAgentCredential | null> {
-  return lockAgentCredential(transaction, candidate, rawToken);
+  const locked = await lockAgentCredential(transaction, candidate, rawToken);
+  if (locked === null) return null;
+  if (expectedScope !== undefined && locked.context.credentialScope !== expectedScope) return null;
+  return locked;
 }
 
 export async function readAgentCredentialDatabaseTime(
@@ -171,17 +181,19 @@ export async function revalidateLockedAgentCredential(
   const current = await transaction.execute<{
     agentId: string;
     credentialId: string;
+    credentialScope: AgentCredentialScope;
     environmentId: string;
     expiresAt: unknown;
     organizationId: string;
   }>(
-    sql`select ${agents.id} as "agentId", ${agentCredentials.id} as "credentialId", ${environments.id} as "environmentId", ${agentCredentials.expiresAt} as "expiresAt", ${organizations.id} as "organizationId" from ${organizations} inner join ${environments} on ${environments.organizationId} = ${organizations.id} and ${environments.id} = ${identity.environmentId} and ${environments.status} = 'active' inner join ${agents} on ${agents.organizationId} = ${organizations.id} and ${agents.environmentId} = ${environments.id} and ${agents.id} = ${identity.agentId} and ${agents.status} = 'active' inner join ${agentCredentials} on ${agentCredentials.organizationId} = ${organizations.id} and ${agentCredentials.agentId} = ${agents.id} and ${agentCredentials.id} = ${identity.credentialId} and ${agentCredentials.revokedAt} is null where ${organizations.id} = ${identity.organizationId} and ${organizations.status} = 'active'`,
+    sql`select ${agents.id} as "agentId", ${agentCredentials.id} as "credentialId", ${agentCredentials.credentialScope} as "credentialScope", ${environments.id} as "environmentId", ${agentCredentials.expiresAt} as "expiresAt", ${organizations.id} as "organizationId" from ${organizations} inner join ${environments} on ${environments.organizationId} = ${organizations.id} and ${environments.id} = ${identity.environmentId} and ${environments.status} = 'active' inner join ${agents} on ${agents.organizationId} = ${organizations.id} and ${agents.environmentId} = ${environments.id} and ${agents.id} = ${identity.agentId} and ${agents.status} = 'active' inner join ${agentCredentials} on ${agentCredentials.organizationId} = ${organizations.id} and ${agentCredentials.agentId} = ${agents.id} and ${agentCredentials.id} = ${identity.credentialId} and ${agentCredentials.revokedAt} is null where ${organizations.id} = ${identity.organizationId} and ${organizations.status} = 'active'`,
   );
   const row = current.rows[0];
   if (
     row === undefined ||
     row.agentId !== identity.agentId ||
     row.credentialId !== identity.credentialId ||
+    row.credentialScope !== identity.credentialScope ||
     row.environmentId !== identity.environmentId ||
     row.organizationId !== identity.organizationId
   ) {
@@ -239,7 +251,7 @@ export async function authenticateAgentCredential(
   try {
     context = await database.db.transaction(async (transaction) => {
       const locked = await lockAgentCredential(transaction, candidate, rawToken);
-      if (locked === null) return null;
+      if (locked === null || locked.context.credentialScope !== 'agent') return null;
       const now = await readAgentCredentialDatabaseTime(transaction);
       if (!(await revalidateLockedAgentCredential(transaction, locked, now))) {
         throw new AgentAuthenticationRollback();
