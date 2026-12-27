@@ -15,10 +15,13 @@ Prerequisites: the Bastion workspace installed at the repo root
 (`pnpm install`), and a gateway reachable at `BASTION_GATEWAY_URL` whose
 credentials include an executor-scoped credential issued for your agent.
 
+Canonical setup first (from repo root, see root README): `pnpm install --frozen-lockfile`, `pnpm infra:up`, `pnpm db:migrate` with `DATABASE_URL` set to the local Postgres, then start the gateway. Issue agent-scoped and executor-scoped credentials for your agent via the control plane / dev seeding path used in `examples/sdk/typescript/simulated-agent-test-ground.ts`; put only the agent credential in the agent process env and only the executor credential behind `BASTION_EXECUTOR_CREDENTIAL` here. Publish the refund policy (`SUPPORT_REFUND_POLICY`, thresholds in `packages/policy-engine/src/refund-policy.ts`) before expecting allow/approval/deny decisions; the LLM sandbox runner seeds and publishes it automatically for its throwaway tenant.
+
 ### Terminal 1: gateway
 
 Start the gateway the usual way from the repo root (see the repo README /
-quickstart). It must be reachable at `BASTION_GATEWAY_URL`.
+quickstart) using the canonical setup above.
+It must be reachable at `BASTION_GATEWAY_URL`.
 
 ### Terminal 2: isolated executor (executor credential lives ONLY here)
 
