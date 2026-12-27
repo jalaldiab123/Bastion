@@ -404,7 +404,7 @@ pnpm exec vitest run apps/gateway/test/execution-socket.integration.test.ts \
 - [Phase 9.1 production foundation](docs/PHASE_9_1_PRODUCTION_FOUNDATION.md)
 - [Phase 9.2 production human authentication](docs/PHASE_9_2_PRODUCTION_HUMAN_AUTH.md)
 - [Phase 9.3 agent SDKs and developer tooling](docs/PHASE_9_3_AGENT_SDKS.md)
-- [SDK quickstart](docs/sdk/QUICKSTART.md)
+- [SDK quickstart: enforced execution authorization (agent issue -> executor redeem -> complete)](docs/sdk/QUICKSTART.md)
 - [Production operations runbooks](docs/operations/)
 - [Runtime API](docs/API.md)
 - [Architecture decisions](docs/adr/)
