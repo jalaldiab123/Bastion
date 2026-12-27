@@ -443,17 +443,19 @@ async function revalidateLockedExecutionIdentity(
   const current = await transaction.execute<{
     agentId: string;
     credentialId: string;
+    credentialScope: string;
     environmentId: string;
     expiresAt: unknown;
     organizationId: string;
   }>(
-    sql`select ${agents.id} as "agentId", ${agentCredentials.id} as "credentialId", ${environments.id} as "environmentId", ${agentCredentials.expiresAt} as "expiresAt", ${organizations.id} as "organizationId" from ${organizations} inner join ${environments} on ${environments.organizationId} = ${organizations.id} and ${environments.id} = ${identity.environmentId} and ${environments.status} = 'active' inner join ${agents} on ${agents.organizationId} = ${organizations.id} and ${agents.environmentId} = ${environments.id} and ${agents.id} = ${identity.agentId} and ${agents.status} = 'active' inner join ${agentCredentials} on ${agentCredentials.organizationId} = ${organizations.id} and ${agentCredentials.agentId} = ${agents.id} and ${agentCredentials.id} = ${identity.credentialId} and ${agentCredentials.revokedAt} is null where ${organizations.id} = ${identity.organizationId} and ${organizations.status} = 'active'`,
+    sql`select ${agents.id} as "agentId", ${agentCredentials.id} as "credentialId", ${agentCredentials.credentialScope} as "credentialScope", ${environments.id} as "environmentId", ${agentCredentials.expiresAt} as "expiresAt", ${organizations.id} as "organizationId" from ${organizations} inner join ${environments} on ${environments.organizationId} = ${organizations.id} and ${environments.id} = ${identity.environmentId} and ${environments.status} = 'active' inner join ${agents} on ${agents.organizationId} = ${organizations.id} and ${agents.environmentId} = ${environments.id} and ${agents.id} = ${identity.agentId} and ${agents.status} = 'active' inner join ${agentCredentials} on ${agentCredentials.organizationId} = ${organizations.id} and ${agentCredentials.agentId} = ${agents.id} and ${agentCredentials.id} = ${identity.credentialId} and ${agentCredentials.revokedAt} is null where ${organizations.id} = ${identity.organizationId} and ${organizations.status} = 'active'`,
   );
   const row = current.rows[0];
   if (
     row === undefined ||
     row.agentId !== identity.agentId ||
     row.credentialId !== identity.credentialId ||
+    row.credentialScope !== identity.credentialScope ||
     row.environmentId !== identity.environmentId ||
     row.organizationId !== identity.organizationId
   ) {
@@ -577,7 +579,12 @@ async function startAgentExecutionInternal(
 
   try {
     return await database.db.transaction(async (transaction) => {
-      const locked = await lockAgentCredentialForAuthorization(transaction, candidate, rawToken);
+      const locked = await lockAgentCredentialForAuthorization(
+        transaction,
+        candidate,
+        rawToken,
+        'agent',
+      );
       if (locked === null) return { status: 'unauthenticated' } as const;
       const authenticatedAt = await readDatabaseTime(transaction);
       if (locked.expiresAt !== null && locked.expiresAt <= authenticatedAt) {
@@ -849,7 +856,12 @@ async function reportAgentExecutionResultInternal(
   const idempotencyKeyHash = sha256(idempotencyKey);
   try {
     return await database.db.transaction(async (transaction) => {
-      const locked = await lockAgentCredentialForAuthorization(transaction, candidate, rawToken);
+      const locked = await lockAgentCredentialForAuthorization(
+        transaction,
+        candidate,
+        rawToken,
+        'agent',
+      );
       if (locked === null) return { status: 'unauthenticated' } as const;
       const authenticatedAt = await readDatabaseTime(transaction);
       if (locked.expiresAt !== null && locked.expiresAt <= authenticatedAt) {
@@ -1019,7 +1031,12 @@ export async function getAgentExecutionStatus(
   if (candidate === null) return { status: 'unauthenticated' };
   try {
     return await database.db.transaction(async (transaction) => {
-      const locked = await lockAgentCredentialForAuthorization(transaction, candidate, rawToken);
+      const locked = await lockAgentCredentialForAuthorization(
+        transaction,
+        candidate,
+        rawToken,
+        'agent',
+      );
       if (locked === null) return { status: 'unauthenticated' } as const;
       const authenticatedAt = await readDatabaseTime(transaction);
       if (locked.expiresAt !== null && locked.expiresAt <= authenticatedAt) {
