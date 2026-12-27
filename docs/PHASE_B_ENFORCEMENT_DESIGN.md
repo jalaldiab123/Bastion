@@ -121,13 +121,13 @@ decision effect or approval outcome; they reference them.
 ## Isolation / credentials
 
 - PEP runs as its own service identity with its own credential
-  (new credential kind or scoped service credential), *not* the agent's.
+  (new credential kind or scoped service credential), _not_ the agent's.
   There are currently no agent-credential scopes, and
   `executions.reportingCredentialId` FKs force the SAME agent credential
   - so Phase C needs a migration (executor-scoped credential kind and/or
-  PEP execution records referencing the executor principal instead of
-  the agent credential) before any executor can report. This is a
-  structural change, flagged explicitly so it is not underestimated.
+    PEP execution records referencing the executor principal instead of
+    the agent credential) before any executor can report. This is a
+    structural change, flagged explicitly so it is not underestimated.
 - Agent credential can only call `/v1/authorize` + status reads for its
   own requests. It cannot redeem, and cannot call the simulated refund
   tool directly (in the demo, the tool module is only imported by the PEP).
