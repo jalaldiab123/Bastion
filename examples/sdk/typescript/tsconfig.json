@@ -4,7 +4,12 @@
     "baseUrl": "../../..",
     "noEmit": true,
     "paths": {
-      "@bastion/sdk": ["packages/sdk-typescript/src/index.ts"]
+      "@bastion/sdk": ["packages/sdk-typescript/src/index.ts"],
+      "@bastion/auth": ["packages/auth/src/index.ts"],
+      "@bastion/config": ["packages/config/src/index.ts"],
+      "@bastion/db": ["packages/db/src/index.ts"],
+      "@bastion/observability": ["packages/observability/src/index.ts"],
+      "@bastion/policy-engine": ["packages/policy-engine/src/index.ts"]
     }
   },
   "include": ["./*.ts"]
