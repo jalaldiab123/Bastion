@@ -50,7 +50,7 @@ authorizes and issues first, then calls this service over HTTP:
 # 2. Caller -> executor service (no credential of any kind in this request):
 curl -s -X POST http://127.0.0.1:3200/redeem \
   -H 'content-type: application/json' \
-  -d '{"reference":"<opaque reference>","action":"issue_refund","tool":"support_refund","resourceType":"support_refund","attributes":{"amount_cents":4500,"currency":"USD","order_eligible":true}}'
+  -d '{"reference":"<opaque reference>","action":"issue_refund","tool":"support_refund","resourceType":"support_refund","attributes":{"amount_cents":4500,"currency":"USD","customer_id":"cust-alice","order_eligible":true,"order_id":"order-1001"}}'
 # -> {"status":"redeemed","executionAuthorizationId":"...","presentedParams":{...}}
 # 3. Caller -> executor service completes with a simulated outcome:
 curl -s -X POST http://127.0.0.1:3200/complete \
@@ -108,8 +108,12 @@ over 64 KiB -> `413 {"error":"PayloadTooLargeError"}`.
 
 ### Trusted-record recheck (before redeem, ADR2)
 
-When `attributes` contain **both** `order_id` and `customer_id`, the service
-rechecks the presented params against the shared synthetic trusted records
+For `action: 'issue_refund'` (the refund tool), **both** `order_id` and
+`customer_id` are required: absent either fails closed with the same
+`400 {"error":"ValidationError"}` and zero gateway calls, so the recheck
+cannot be skipped by omitting ids from a refund redeem. When both ids are
+present (any action), the service rechecks the presented params against
+the shared synthetic trusted records
 (`examples/sdk/typescript/trusted-records.ts`) **before** calling the
 gateway, and fails closed with `400 {"error":"ValidationError"}` (gateway
 client not called) on: unknown order, customer does not own the order,
@@ -120,10 +124,11 @@ non-negative integer within the remaining refundable balance
 is never trusted; the trusted record decides. The pure helper is exported
 as `recheckTrustedRefundAttributes` for unit tests.
 
-Legacy Phase D attributes carrying neither id (for example
-`{amount_cents, currency, order_eligible}`) skip the recheck and are
-forwarded unchanged for backward compat; gateway digest/policy still
-decide those.
+Legacy forwarding without trusted ids is preserved **only for non-refund
+actions** (for example a Phase D `{amount_cents, currency, order_eligible}`
+payload with another action): those skip the recheck and are forwarded
+unchanged; gateway digest/policy still decide them. A non-refund action
+carrying exactly one id fails closed as partial trusted binding.
 
 ### Idempotency and ledger reconciliation (ADR3)
 
