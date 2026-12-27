@@ -793,7 +793,12 @@ export async function getAgentApprovalStatus(
   if (candidate === null) return { status: 'unauthenticated' };
   try {
     return await database.db.transaction(async (transaction) => {
-      const locked = await lockAgentCredentialForAuthorization(transaction, candidate, rawToken);
+      const locked = await lockAgentCredentialForAuthorization(
+        transaction,
+        candidate,
+        rawToken,
+        'agent',
+      );
       if (locked === null) return { status: 'unauthenticated' } as const;
       const authenticatedAt = await readAgentCredentialDatabaseTime(transaction);
       if (locked.expiresAt !== null && locked.expiresAt <= authenticatedAt) {
