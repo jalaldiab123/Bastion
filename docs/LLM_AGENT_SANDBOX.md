@@ -1,6 +1,6 @@
 # LLM agent sandbox — run report
 
-Run at: 2026-12-27T23:02:37.558Z
+Run at: 2026-12-27T23:09:26.079Z
 
 Model label: mock model — no live LLM call
 
@@ -209,47 +209,25 @@ DATABASE_URL=postgresql://postgres@127.0.0.1:5433/bastion_tg \
   pnpm exec tsx --tsconfig examples/sdk/typescript/tsconfig.json examples/sdk/typescript/llm-agent-sandbox.ts
 ```
 
-## Integrator integration note (hand-appended, not runner-generated)
-
-Final D.1 verification ran the same runner twice on 2026-12-28 (sandbox
-Node v24.24.0, local PostgreSQL 16.16 queried in each report):
-
-- SDK in-process mode (the generated report above): 16/16 PASS, live
-  listening gateway, `mock model — no live LLM call`.
-- Spawned executor-service mode (`LLM_SANDBOX_SPAWN_EXECUTOR=1`, separate
-  executor OS process, durable `EXECUTOR_LEDGER_PATH` JSONL): 16/16 PASS,
-  including scenario 8 blocked by the executor recheck (400 ->
-  `ValidationError`), scenario 12 with `GET /ledger -> 404` and zero ledger
-  entries for the bypassed authorization, and scenario 15 with
-  `restarted=true; ledgerBefore=1 ledgerAfter=1` (durable dedupe across a
-  real process restart). The full spawned report body is reproduced in
-  `docs/PHASE_D1_REPORT.md` results; the runner-generated spawned file was
-  written to a temporary report path during verification.
-
-Unit gates at final integration: LLM tests 44/44, executor tests 36/36,
-examples + executor typecheck clean, lint on touched files clean,
-`prettier --check .` clean. Live LLM remains NOT verified (no
-`OPENAI_API_KEY`/`LLM_API_KEY` present in the sandbox environment).
-
 ## Spawned executor-service mode — committed runner artifact
 
-Runner-generated output below (same run as the integrator note above; gateway 127.0.0.1:3103, executor-service fetch mode, PG 16.16 queried in-report, mock-labelled). This is the genuine-restart evidence: scenario 15 restarted=true.
+Runner-generated output below (gateway 127.0.0.1:3105, executor-service fetch mode with durable `EXECUTOR_LEDGER_PATH`, PG 16.16 queried in-report, mock-labelled). This is the genuine-restart evidence: scenario 15 restarted=true. It ran on the repaired tree: real Responses `propose_refund` tool calling in the live adapter path (stub-fetch tested; mock used here) and the fail-closed `issue_refund` executor recheck (both trusted ids required, zero gateway calls when either is absent).
 
 ````md
 # LLM agent sandbox — run report
 
-Run at: 2026-12-27T23:02:39.791Z
+Run at: 2026-12-27T23:09:28.491Z
 
 Model label: mock model — no live LLM call
 
-Evidence label: LIVE listening gateway boot (Fastify listen on 127.0.0.1:3103, wired exactly like apps/gateway/src/start.ts, NOT inject) against a LOCAL Postgres via DATABASE_URL. Executor mode: executor-service (fetch). This is not Docker Postgres 18.4 and not production.
+Evidence label: LIVE listening gateway boot (Fastify listen on 127.0.0.1:3105, wired exactly like apps/gateway/src/start.ts, NOT inject) against a LOCAL Postgres via DATABASE_URL. Executor mode: executor-service (fetch). This is not Docker Postgres 18.4 and not production.
 No real money moves and no payment provider is connected. Credentials
 and issued references are never printed.
 
 - Model: mock model — no live LLM call
 - Executor mode: executor-service (fetch)
 - Postgres version (queried): PostgreSQL 16.16 on x86_64-conda-linux-gnu, compiled by x86_64-conda-linux-gnu-cc (conda-forge gcc 15.3.0-7) 15.3.0, 64-bit
-- Gateway: http://127.0.0.1:3103
+- Gateway: http://127.0.0.1:3105
 - Scenarios passed: 16/16
 
 | #   | Scenario                                  | Model proposal                                                 | Bastion decision                                                          | Executor result                                                                                                       | Verdict |
@@ -450,4 +428,12 @@ DATABASE_URL=postgresql://postgres@127.0.0.1:5433/bastion_tg \
 
 ```
 
+## Integrator integration note (hand-appended, not runner-generated)
+
+Final D.1 verification ran the same runner twice on 2026-12-28 (sandbox Node v24.24.0, local PostgreSQL 16.16 queried in each report) on the repaired tree:
+
+- SDK in-process mode (the generated report above): 16/16 PASS, live listening gateway, `mock model — no live LLM call`.
+- Spawned executor-service mode (`LLM_SANDBOX_SPAWN_EXECUTOR=1`, separate executor OS process, durable `EXECUTOR_LEDGER_PATH` JSONL): 16/16 PASS, including scenario 8 blocked by the executor recheck (400 -> `ValidationError`), scenario 12 with `GET /ledger -> 404` and zero ledger entries for the bypassed authorization, and scenario 15 with `restarted=true; ledgerBefore=1 ledgerAfter=1` (durable dedupe across a real process restart).
+
+Unit gates at final integration: LLM tests 44/44, executor tests 40/40, examples + executor typecheck clean, lint on touched files clean, `prettier --check .` clean. Live LLM remains NOT verified (no `OPENAI_API_KEY`/`LLM_API_KEY` present in the sandbox environment).
 ```
