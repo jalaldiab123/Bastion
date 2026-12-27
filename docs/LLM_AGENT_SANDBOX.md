@@ -226,7 +226,7 @@ Node v24.24.0, local PostgreSQL 16.16 queried in each report):
   `docs/PHASE_D1_REPORT.md` results; the runner-generated spawned file was
   written to a temporary report path during verification.
 
-Unit gates at final integration: LLM tests 39/39, executor tests 36/36,
+Unit gates at final integration: LLM tests 44/44, executor tests 36/36,
 examples + executor typecheck clean, lint on touched files clean,
 `prettier --check .` clean. Live LLM remains NOT verified (no
 `OPENAI_API_KEY`/`LLM_API_KEY` present in the sandbox environment).
