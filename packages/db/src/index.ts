@@ -106,5 +106,18 @@ export {
   type ExecutionStartOperationResult,
   type ExecutionStatusOperationResult,
 } from './executions.js';
+export {
+  completeExecutionAuthorization,
+  EXECUTION_AUTHORIZATION_REFERENCE_TTL_SECONDS,
+  issueExecutionAuthorization,
+  MAX_EXECUTION_AUTHORIZATION_BODY_BYTES,
+  parseExecutionAuthorizationCompleteBody,
+  parseExecutionAuthorizationIssueBody,
+  parseExecutionAuthorizationRedeemBody,
+  redeemExecutionAuthorization,
+  type ExecutionAuthorizationCompleteOperationResult,
+  type ExecutionAuthorizationIssueOperationResult,
+  type ExecutionAuthorizationRedeemOperationResult,
+} from './execution-authorizations.js';
 export * from './schema.js';
 export * from './development-demo.js';
