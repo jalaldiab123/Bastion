@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": "../..",
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@bastion/sdk": ["packages/sdk-typescript/src/index.ts"]
+    }
+  },
+  "include": [
+    "service.ts",
+    "service.test.ts",
+    "vitest.config.ts",
+    "../sdk/typescript/trusted-records.ts"
+  ]
+}
